@@ -37,7 +37,9 @@ export const authenticate = async (token: string | undefined): Promise<AuthConte
         role: decoded.role,
       },
     };
-  } catch {
+  } catch (error) {
+    // Say why the session was refused (never the token itself): "Authentication required" alone hides the cause.
+    console.warn('[auth] token rejected:', error instanceof Error ? error.message : 'unknown reason');
     // Public operations remain available with missing, expired, or malformed tokens.
     // Protected resolvers still enforce authentication through requireAuth().
     return {};

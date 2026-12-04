@@ -70,6 +70,7 @@ export const adminTypeDefs = `#graphql
     saveVerificationsToggle(configurationInput: VerificationConfigurationInput!): Configuration!
     saveCurrencyConfiguration(configurationInput: CurrencyConfigurationInput!): Configuration!
     saveCoinsConfiguration(configurationInput: CoinsConfigurationInput!): Configuration!
+    savePaymentTransferConfiguration(configurationInput: PaymentTransferConfigurationInput!): Configuration!
 
     editAddon(addonInput: editAddonInput): Restaurant!
     deleteAddon(id: String!, restaurant: String!): Restaurant!
@@ -310,4 +311,5 @@ export const adminTypeDefs = `#graphql
   input VerificationConfigurationInput { skipEmailVerification: Boolean skipMobileVerification: Boolean skipWhatsAppOTP: Boolean }
   input CurrencyConfigurationInput { currency: String currencySymbol: String }
   input CoinsConfigurationInput { coinsEnabled: Boolean coinsPerCurrencyUnit: Float coinValue: Float }
+  input PaymentTransferConfigurationInput { customOrdersEnabled: Boolean customOrderBaseFee: Float customOrderExtraStopFee: Float instapayEnabled: Boolean instapayAddress: String instapayAccountName: String vodafoneCashEnabled: Boolean vodafoneCashNumber: String vodafoneCashAccountName: String }
 `;

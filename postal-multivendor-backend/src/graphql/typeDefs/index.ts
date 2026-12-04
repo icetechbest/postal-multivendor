@@ -384,6 +384,7 @@ const baseTypeDefs = `#graphql
     paymentVerified: Boolean
     paymentVerifiedAt: Date
     isCustomOrder: Boolean
+    orderKind: String
     customRequest: String
     stops: [OrderStop!]
     zone: Zone
@@ -529,6 +530,15 @@ const baseTypeDefs = `#graphql
     coinsEnabled: Boolean
     coinsPerCurrencyUnit: Float
     coinValue: Float
+    customOrdersEnabled: Boolean
+    customOrderBaseFee: Float
+    customOrderExtraStopFee: Float
+    instapayEnabled: Boolean
+    instapayAddress: String
+    instapayAccountName: String
+    vodafoneCashEnabled: Boolean
+    vodafoneCashNumber: String
+    vodafoneCashAccountName: String
   }
 
   type Taxation {
@@ -620,6 +630,7 @@ const baseTypeDefs = `#graphql
     type: String!
     coins: Int!
     orderAmount: Float
+    orderKind: String
     note: String
     order: ID
     createdAt: Date

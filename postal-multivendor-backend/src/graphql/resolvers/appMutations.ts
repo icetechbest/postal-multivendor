@@ -417,7 +417,21 @@ riderLogin: async (
       const decoded = verifyRefreshToken(refreshToken);
       const user = await User.findById(decoded.userId).select('+refreshTokenHash');
       if (!user || !user.isActive || user.refreshTokenHash !== hashToken(refreshToken)) throw new AuthenticationError('Invalid refresh token');
-      return authPayload(user);
+      // Only the access token is renewed: the refresh token stays valid, so two parallel renewals can never
+      // invalidate each other and the customer is not signed out by a slow connection.
+      const token = generateToken({ userId: idOf(user._id), email: user.email, role: user.role });
+      return {
+        userId: idOf(user._id),
+        token,
+        refreshToken,
+        tokenExpiration: expirationSeconds(config.jwt.expiresIn),
+        isActive: user.isActive,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        isNewUser: false,
+        user: sanitizeUser(user),
+      };
     } catch {
       throw new AuthenticationError('Invalid or expired refresh token');
     }

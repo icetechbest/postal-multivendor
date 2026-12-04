@@ -118,6 +118,7 @@ export const appFieldResolvers: Record<string, any> = {
   Order: {
     id: (parent: any) => idOf(parent._id || parent.id),
     status: (parent: any) => parent.status || parent.orderStatus,
+    orderKind: (parent: any) => (parent.isCustomOrder ? 'CUSTOM' : 'RESTAURANT'),
     isActive: (parent: any) => parent.isActive !== false,
     restaurant: async (parent: any) => reference(parent.restaurant, Restaurant),
     // Restaurants only see the customer's first name: no address, phone or email (the rider handles the customer).
@@ -169,5 +170,23 @@ export const appFieldResolvers: Record<string, any> = {
     // Delivery fee inputs used by placeOrder, so the app can show the same fee it will be charged.
     deliveryRatePerKm: () => config.delivery.ratePerKm,
     deliveryMinFee: () => config.delivery.minFee,
+    // "Order anything" and transfer payments (InstaPay / Vodafone Cash): the admin sets these through
+    // savePaymentTransferConfiguration. Transfers stay off until an account is filled in.
+    customOrdersEnabled: (parent: any) => parent.customOrdersEnabled ?? true,
+    customOrderBaseFee: (parent: any) => parent.customOrderBaseFee ?? config.customOrder.baseFee,
+    customOrderExtraStopFee: (parent: any) => parent.customOrderExtraStopFee ?? config.customOrder.extraStopFee,
+    instapayEnabled: (parent: any) => Boolean(parent.instapayEnabled && parent.instapayAddress),
+    instapayAddress: (parent: any) => parent.instapayAddress ?? null,
+    instapayAccountName: (parent: any) => parent.instapayAccountName ?? null,
+    vodafoneCashEnabled: (parent: any) => Boolean(parent.vodafoneCashEnabled && parent.vodafoneCashNumber),
+    vodafoneCashNumber: (parent: any) => parent.vodafoneCashNumber ?? null,
+    vodafoneCashAccountName: (parent: any) => parent.vodafoneCashAccountName ?? null,
+  },
+  CoinTransaction: {
+    orderKind: async (parent: any) => {
+      if (!parent.order) return null;
+      const order: any = await Order.findById(parent.order).select('isCustomOrder');
+      return order ? (order.isCustomOrder ? 'CUSTOM' : 'RESTAURANT') : null;
+    },
   },
 };

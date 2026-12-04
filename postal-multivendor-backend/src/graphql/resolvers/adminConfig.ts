@@ -22,6 +22,7 @@ const groups: Record<string, string[]> = {
   saveVerificationsToggle: ['skipEmailVerification', 'skipMobileVerification', 'skipWhatsAppOTP'],
   saveCurrencyConfiguration: ['currency', 'currencySymbol'],
   saveCoinsConfiguration: ['coinsEnabled', 'coinsPerCurrencyUnit', 'coinValue'],
+  savePaymentTransferConfiguration: ['customOrdersEnabled', 'customOrderBaseFee', 'customOrderExtraStopFee', 'instapayEnabled', 'instapayAddress', 'instapayAccountName', 'vodafoneCashEnabled', 'vodafoneCashNumber', 'vodafoneCashAccountName'],
 };
 
 // Fields whose values are credentials: recorded as "changed" in the audit log, never with their value.
@@ -34,7 +35,7 @@ const saveGroup = (name: string) => async (_parent: unknown, { configurationInpu
   for (const [key, value] of Object.entries(definedOnly(configurationInput))) {
     if (allowed.includes(key)) updates[key] = value;
   }
-  for (const key of ['coinsPerCurrencyUnit', 'coinValue']) {
+  for (const key of ['coinsPerCurrencyUnit', 'coinValue', 'customOrderBaseFee', 'customOrderExtraStopFee']) {
     if (key in updates && (typeof updates[key] !== 'number' || !Number.isFinite(updates[key]) || (updates[key] as number) < 0)) {
       throw new ValidationError(`${key} must be a number greater than or equal to 0`);
     }
