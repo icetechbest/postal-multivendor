@@ -31,6 +31,7 @@ export interface IRestaurant extends Document {
   password?: string;
   orderPrefix: string;
   deliveryTime: number;
+  preparationTime: number;
   minimumOrder: number;
   salesTax: number;
   isActive: boolean;
@@ -141,6 +142,13 @@ const restaurantSchema = new Schema<IRestaurant>(
       required: true,
       default: 30,
       min: 0,
+    },
+    // Minutes the kitchen needs to prepare an order. Applied automatically when an order is confirmed.
+    preparationTime: {
+      type: Number,
+      default: 20,
+      min: 1,
+      max: 240,
     },
     minimumOrder: {
       type: Number,

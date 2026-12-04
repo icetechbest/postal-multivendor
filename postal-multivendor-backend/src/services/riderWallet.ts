@@ -99,7 +99,8 @@ export const settleRiderForOrder = async (orderId: unknown): Promise<void> => {
     if (!order || !order.rider || order.riderSettledAt || !DONE.includes(order.orderStatus)) return;
 
     const rate = await getRiderCommissionRate();
-    const base = (await getCommissionBase()) === 'orderAmount' ? order.orderAmount || 0 : order.deliveryCharges || 0;
+    // Custom orders: the goods are bought with the rider's own money, so the commission is always on the delivery price only.
+    const base = !order.isCustomOrder && (await getCommissionBase()) === 'orderAmount' ? order.orderAmount || 0 : order.deliveryCharges || 0;
     const earning = round2((order.deliveryCharges || 0) + (order.tipping || 0));
     const commission = round2((base * rate) / 100);
 
@@ -111,7 +112,10 @@ export const settleRiderForOrder = async (orderId: unknown): Promise<void> => {
     if (!claimed) return; // another request settled it first
 
     // Cash-on-delivery: the rider is holding the money the customer paid (minus what the wallet covered).
-    const cashCollected = order.paymentMethod === 'COD' ? round2(Math.max(0, (order.total || 0) - (order.walletUsed || 0))) : 0;
+    // Custom orders: the rider already paid the shops from his own pocket, so what he keeps from the cash is the refund of those purchases.
+    const cashCollected = order.paymentMethod === 'COD'
+      ? round2(Math.max(0, (order.total || 0) - (order.walletUsed || 0) - (order.isCustomOrder ? order.orderAmount || 0 : 0)))
+      : 0;
     const rider = await User.findByIdAndUpdate(
       order.rider,
       { $inc: { currentWalletAmount: earning, totalWalletAmount: earning, commissionDebt: commission, totalCommission: commission, cashInHand: cashCollected } },
@@ -167,7 +171,7 @@ export const buildRiderWallets = async (riders: any[]): Promise<RiderWalletView[
       $group: {
         _id: '$rider',
         delivered: { $sum: 1 },
-        cash: { $sum: { $cond: [{ $eq: ['$paymentMethod', 'COD'] }, { $max: [0, { $subtract: ['$total', { $ifNull: ['$walletUsed', 0] }] }] }, 0] } },
+        cash: { $sum: { $cond: [{ $eq: ['$paymentMethod', 'COD'] }, { $max: [0, { $subtract: [{ $subtract: ['$total', { $ifNull: ['$walletUsed', 0] }] }, { $cond: ['$isCustomOrder', { $ifNull: ['$orderAmount', 0] }, 0] }] }] }, 0] } },
         last: { $max: { $ifNull: ['$deliveredAt', '$updatedAt'] } },
       },
     },

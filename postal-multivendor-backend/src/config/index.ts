@@ -97,6 +97,12 @@ interface Config {
     admin: string;
     resetPassword: string;
   };
+  /** "Type whatever you want" orders: fixed delivery price for the first place plus a fee for each extra place. */
+  customOrder: {
+    baseFee: number;
+    extraStopFee: number;
+    maxStops: number;
+  };
   delivery: {
     defaultFee: number;
     ratePerKm: number;
@@ -234,6 +240,11 @@ const config: Config = {
     resetPassword: process.env.RESET_PASSWORD_URL || 'http://localhost:3000/reset-password',
   },
 
+  customOrder: {
+    baseFee: parseFloat(process.env.CUSTOM_ORDER_BASE_FEE || '20'),
+    extraStopFee: parseFloat(process.env.CUSTOM_ORDER_EXTRA_STOP_FEE || '5'),
+    maxStops: parseInt(process.env.CUSTOM_ORDER_MAX_STOPS || '10', 10),
+  },
   delivery: {
     defaultFee: parseFloat(process.env.DEFAULT_DELIVERY_FEE || '5'),
     ratePerKm: parseFloat(process.env.DELIVERY_RATE_PER_KM || '3.2'),

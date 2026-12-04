@@ -14,6 +14,7 @@ import {
   getPopulatedOrder,
   idOf,
   notifyRiderAssigned,
+  notifyRiderOrderReady,
   orderZoneId,
   publishOrderUpdate,
   publishRiderAssignment,
@@ -248,12 +249,15 @@ const acceptOrder = async (orderId: string, time: string | undefined, context: A
   if (!restaurant) throw new NotFoundError('Restaurant');
   ensureRestaurantOwner(restaurant, context);
   if (order.orderStatus === 'AWAITING_ADMIN') throw new ValidationError('This order is waiting for admin confirmation');
+  // Orders are accepted automatically when the admin confirms them; restaurants have nothing to accept.
+  if (['ACCEPTED', 'ASSIGNED', 'PICKED'].includes(order.orderStatus)) return getPopulatedOrder(order._id);
   if (['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.orderStatus)) throw new ValidationError('This order can no longer be accepted');
   const minutes = Number(time ?? 0);
   if (time !== undefined && time !== null && time !== '' && (!Number.isFinite(minutes) || minutes < 0)) {
     throw new ValidationError('Invalid preparation time');
   }
-  order.orderStatus = 'ACCEPTED';
+  // If an admin already assigned a rider, the order moves straight on to ASSIGNED: no second assignment needed.
+  order.orderStatus = order.rider ? 'ASSIGNED' : 'ACCEPTED';
   order.acceptedAt = order.acceptedAt || new Date();
   order.preparationTime = Number.isFinite(minutes) ? Math.round(minutes) : 0;
   await order.save();
@@ -279,6 +283,23 @@ const orderPickedUp = async (orderId: string, context: AuthContext) => {
   order.isPickedUp = true;
   await order.save();
   return publishOrderUpdate(order._id, 'orderPickedUp');
+};
+
+const markOrderReady = async (orderId: string, context: AuthContext) => {
+  requireRole(context, ['VENDOR', 'ADMIN']);
+  const order = await Order.findById(objectId(orderId, 'order id'));
+  if (!order) throw new NotFoundError('Order');
+  const restaurant = await Restaurant.findById(order.restaurant);
+  if (!restaurant) throw new NotFoundError('Restaurant');
+  ensureRestaurantOwner(restaurant, context);
+  if (!['ACCEPTED', 'ASSIGNED'].includes(order.orderStatus)) throw new ValidationError('Only orders that are being prepared can be marked as ready');
+  // Idempotent: a second tap must not notify the rider again.
+  if (order.readyAt) return publishOrderUpdate(order._id, 'markOrderReady');
+  order.readyAt = new Date();
+  await order.save();
+  const updated = await publishOrderUpdate(order._id, 'markOrderReady');
+  await notifyRiderOrderReady(order._id);
+  return updated;
 };
 
 const muteRing = async (orderId: string | undefined, context: AuthContext) => {
@@ -500,6 +521,7 @@ export const appCompatResolvers = {
   Mutation: {
     acceptOrder: (_parent: unknown, { _id, time }: { _id: string; time?: string }, context: AuthContext) => acceptOrder(_id, time, context),
     orderPickedUp: (_parent: unknown, { _id }: { _id: string }, context: AuthContext) => orderPickedUp(_id, context),
+    markOrderReady: (_parent: unknown, { _id }: { _id: string }, context: AuthContext) => markOrderReady(_id, context),
     muteRing: (_parent: unknown, { orderId }: { orderId?: string }, context: AuthContext) => muteRing(orderId, context),
     toggleAvailability: (_parent: unknown, { restaurantId }: { restaurantId?: string }, context: AuthContext) => toggleAvailability(restaurantId, context),
     toggleStoreAvailability: (_parent: unknown, { restaurantId }: { restaurantId: string }, context: AuthContext) => toggleAvailability(restaurantId, context),

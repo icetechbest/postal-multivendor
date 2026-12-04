@@ -103,6 +103,22 @@ const IMAGE_SIGNATURES: Array<{ ext: string; test: (b: Buffer) => boolean }> = [
 ];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
+/** Validates a base64 data-URL image, stores it under /uploads and returns its public URL. */
+export const storeImageDataUrl = async (image: string): Promise<{ imageUrl: string }> => {
+  if (/^https?:\/\//i.test(image)) return { imageUrl: image };
+  const match = /^data:image\/[a-z+.-]+;base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
+  if (!match) throw new ValidationError('Image must be a base64 data URL');
+  const buffer = Buffer.from(match[1], 'base64');
+  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) throw new ValidationError('Image must be smaller than 8 MB');
+  const type = IMAGE_SIGNATURES.find((entry) => entry.test(buffer));
+  if (!type) throw new ValidationError('Unsupported image type (use PNG, JPEG, GIF or WebP)');
+  const directory = resolve(process.cwd(), 'uploads');
+  await mkdir(directory, { recursive: true });
+  const name = `${randomUUID()}.${type.ext}`;
+  await writeFile(resolve(directory, name), buffer);
+  return { imageUrl: `${publicBase()}/uploads/${name}` };
+};
+
 const publicBase = () => (process.env.API_PUBLIC_URL || `http://localhost:${config.port}`).replace(/\/$/, '');
 
 // ---------------------------------------------------------------- resolvers
@@ -372,18 +388,7 @@ export const adminUserResolvers = {
     },
     uploadImageToS3: async (_parent: unknown, { image }: { image: string }, context: AuthContext) => {
       requireRole(context, ['ADMIN', 'STAFF', 'VENDOR']);
-      if (/^https?:\/\//i.test(image)) return { imageUrl: image };
-      const match = /^data:image\/[a-z+.-]+;base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
-      if (!match) throw new ValidationError('Image must be a base64 data URL');
-      const buffer = Buffer.from(match[1], 'base64');
-      if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) throw new ValidationError('Image must be smaller than 8 MB');
-      const type = IMAGE_SIGNATURES.find((entry) => entry.test(buffer));
-      if (!type) throw new ValidationError('Unsupported image type (use PNG, JPEG, GIF or WebP)');
-      const directory = resolve(process.cwd(), 'uploads');
-      await mkdir(directory, { recursive: true });
-      const name = `${randomUUID()}.${type.ext}`;
-      await writeFile(resolve(directory, name), buffer);
-      return { imageUrl: `${publicBase()}/uploads/${name}` };
+      return storeImageDataUrl(image);
     },
     uploadToken: async (_parent: unknown, { id, pushToken }: { id: string; pushToken: string }, context: AuthContext) => {
       requireRole(context, ['ADMIN', 'VENDOR']);

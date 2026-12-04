@@ -26,6 +26,7 @@ import { sanitizeUser } from '../../utils/sanitize';
 import { AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError } from '../../utils/errors';
 import { generateRefreshToken, generateToken, verifyRefreshToken } from '../../utils/jwt';
 import { validateEmail, validatePassword } from '../../utils/validation';
+import { customOrderMutationResolvers } from './customOrders';
 import { distanceKm, ensureOrderAccess, getPopulatedOrder, getUser, idOf, notifyRiderAssigned, pointInPolygon, publishOrderPlaced, publishOrderUpdate, publishRiderAssignment, publishZoneOrder, validCoordinates } from './appHelpers';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -145,10 +146,26 @@ const updateOrderStatus = async (id: string, status: string, reason: string | un
   if ((normalized as string) === 'AWAITING_ADMIN') throw new ValidationError('An order cannot be moved back to AWAITING_ADMIN');
   // Orders waiting for admin confirmation can only leave that state through adminConfirmOrder / adminRejectOrder.
   if (order.orderStatus === 'AWAITING_ADMIN') throw new ValidationError('This order is waiting for admin confirmation; use adminConfirmOrder or adminRejectOrder');
+  // Restaurants can no longer reject (or manually accept) orders; only admins/staff cancel them.
+  if (context.user!.role === 'VENDOR' && ['CANCELLED', 'ACCEPTED'].includes(normalized)) {
+    if (normalized === 'ACCEPTED') return getPopulatedOrder(order._id);
+    throw new AuthorizationError('Restaurants cannot reject orders');
+  }
+  // A transfer the admin has not verified yet is not money in the bank: nobody may move the order forward.
+  if (['PICKED', 'DELIVERED', 'COMPLETED'].includes(normalized) && ['INSTAPAY', 'VODAFONE_CASH'].includes(order.paymentMethod) && !order.paymentVerified) {
+    throw new ValidationError('The transfer for this order has not been verified by the admin yet');
+  }
+  // Custom orders: the rider must record at least one place (with the amount paid) before heading to the customer.
+  if (['PICKED', 'DELIVERED', 'COMPLETED'].includes(normalized) && order.isCustomOrder && !(order.stops || []).length) {
+    throw new ValidationError('Record at least one place before heading to the customer');
+  }
   const now = new Date();
   order.orderStatus = normalized;
   if (reason !== undefined) order.reason = reason;
   if (normalized === 'ACCEPTED') order.acceptedAt = now;
+  // Rider already assigned by the admin: accepting moves the order straight to ASSIGNED and reveals it to the rider.
+  const preAssignedRider = normalized === 'ACCEPTED' && order.rider ? order.rider : null;
+  if (preAssignedRider) order.orderStatus = 'ASSIGNED';
   if (normalized === 'PICKED') {
     order.pickedAt = now;
     order.isPickedUp = true;
@@ -171,6 +188,10 @@ const updateOrderStatus = async (id: string, status: string, reason: string | un
   if (['DELIVERED', 'COMPLETED'].includes(normalized)) await settleRiderForOrder(order._id);
   if (normalized === 'CANCELLED') await refundCoinsForOrder(order._id);
   const updated = await publishOrderUpdate(order._id, 'updateOrderStatus');
+  if (preAssignedRider) {
+    await publishRiderAssignment(order._id, preAssignedRider, 'new');
+    await notifyRiderAssigned(order._id, preAssignedRider);
+  }
   if (!order.rider && ['PENDING', 'ACCEPTED'].includes(normalized)) {
     await publishZoneOrder(order._id, 'new');
   }
@@ -696,7 +717,12 @@ riderLogin: async (
     const orderDate = new Date(args.orderDate);
     if (Number.isNaN(orderDate.getTime())) throw new ValidationError('Invalid order date');
     const paymentMethod = String(args.paymentMethod).toUpperCase();
-    if (!['COD', 'CARD', 'HYP'].includes(paymentMethod)) throw new ValidationError('Unsupported payment method');
+    if (!['COD', 'CARD', 'HYP', 'INSTAPAY', 'VODAFONE_CASH'].includes(paymentMethod)) throw new ValidationError('Unsupported payment method');
+    // InstaPay / Vodafone Cash: the customer sends the money first and attaches a screenshot of the transfer for the admin to check.
+    const isTransfer = ['INSTAPAY', 'VODAFONE_CASH'].includes(paymentMethod);
+    const paymentProof = String(args.paymentProof || '').trim();
+    if (isTransfer && !paymentProof) throw new ValidationError('Attach a screenshot of the transfer');
+    if (paymentProof.length > 600) throw new ValidationError('Invalid transfer screenshot');
     // Paying (part of) the order from the customer's money wallet. Cash-on-delivery only: the rider then collects the rest.
     let walletUsed = 0;
     if (args.useWallet) {
@@ -731,6 +757,7 @@ riderLogin: async (
       discount: Math.round(discount * 100) / 100,
       total,
       paymentMethod,
+      ...(isTransfer ? { paymentProof } : {}),
       paidAmount: walletUsed,
       paymentStatus: walletUsed > 0 && walletUsed >= total ? 'PAID' : 'PENDING',
       walletUsed,
@@ -880,3 +907,5 @@ riderLogin: async (
 // The customer app calls `loginWithPhone`; `phoneLogin` is the same flow (verify OTP, create the
 // account on first use, return tokens), so both schema names share one implementation.
 (appMutationResolvers as Record<string, unknown>).loginWithPhone = appMutationResolvers.phoneLogin;
+
+Object.assign(appMutationResolvers, customOrderMutationResolvers);

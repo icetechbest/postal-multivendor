@@ -109,6 +109,7 @@ export const adminTypeDefs = `#graphql
     updateStatus(id: String!, orderStatus: String!): Order!
     adminConfirmOrder(id: String!, note: String, riderId: String, deliveryCharges: Float): Order!
     adminRejectOrder(id: String!, reason: String!): Order!
+    adminVerifyPayment(id: String!, verified: Boolean!, note: String): Order!
     sendNotificationUser(notificationTitle: String, notificationBody: String!): Boolean!
     markWebNotificationsAsRead: [WebNotification!]!
     uploadImageToS3(image: String!): ImageUploadResult!

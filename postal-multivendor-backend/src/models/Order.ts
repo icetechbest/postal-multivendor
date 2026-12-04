@@ -12,11 +12,24 @@ export interface IOrder extends Document {
   taxationAmount: number;
   discount: number;
   total: number;
-  paymentMethod: 'COD' | 'CARD' | 'HYP';
+  paymentMethod: 'COD' | 'CARD' | 'HYP' | 'INSTAPAY' | 'VODAFONE_CASH';
   paidAmount: number;
   orderStatus: 'AWAITING_ADMIN' | 'PENDING' | 'ACCEPTED' | 'ASSIGNED' | 'PICKED' | 'DELIVERED' | 'COMPLETED' | 'CANCELLED';
   paymentStatus: 'PENDING' | 'PAID' | 'REFUNDED' | 'FAILED';
   paymentReference?: string;
+  /** Screenshot (URL) of the InstaPay / Vodafone Cash transfer the customer sent. */
+  paymentProof?: string;
+  /** True once an admin confirmed the transfer really arrived. The rider only sees verified transfers. */
+  paymentVerified: boolean;
+  paymentVerifiedBy?: mongoose.Types.ObjectId;
+  paymentVerifiedAt?: Date;
+  /** "Type whatever you want" order: no restaurant, the rider buys from one or more places. */
+  isCustomOrder: boolean;
+  customRequest?: string;
+  /** Delivery price for the first place; every extra place adds the configured extra-stop fee. */
+  customBaseFee?: number;
+  /** Places the rider went to, with what he paid at each one. */
+  stops: Array<{ _id?: mongoose.Types.ObjectId; name: string; paidAmount: number; receiptUrl?: string; note?: string; createdAt?: Date }>;
   reason?: string;
   adminConfirmedBy?: mongoose.Types.ObjectId;
   adminConfirmedAt?: Date;
@@ -41,6 +54,7 @@ export interface IOrder extends Document {
   completionTime?: Date;
   orderDate?: Date;
   preparationTime?: number;
+  readyAt?: Date;
   review?: any;
   isReviewed: boolean;
   couponCode?: string;
@@ -98,9 +112,17 @@ const orderItemSchema = new Schema({
   updatedAt: Date,
 }, { _id: true });
 
+const orderStopSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 120 },
+  paidAmount: { type: Number, required: true, min: 0 },
+  receiptUrl: { type: String, maxlength: 600 },
+  note: { type: String, maxlength: 300 },
+  createdAt: { type: Date, default: Date.now },
+}, { _id: true });
+
 const orderSchema = new Schema<IOrder>({
   orderId: { type: String, required: true, unique: true },
-  restaurant: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true },
+  restaurant: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: function (this: any) { return !this.isCustomOrder; } },
   user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   items: { type: [orderItemSchema], default: [] } as any,
   deliveryAddress: {
@@ -119,7 +141,7 @@ const orderSchema = new Schema<IOrder>({
   taxationAmount: { type: Number, default: 0, min: 0 },
   discount: { type: Number, default: 0, min: 0 },
   total: { type: Number, required: true, min: 0 },
-  paymentMethod: { type: String, enum: ['COD', 'CARD', 'HYP'], required: true },
+  paymentMethod: { type: String, enum: ['COD', 'CARD', 'HYP', 'INSTAPAY', 'VODAFONE_CASH'], required: true },
   paidAmount: { type: Number, default: 0, min: 0 },
   orderStatus: {
     type: String,
@@ -128,6 +150,14 @@ const orderSchema = new Schema<IOrder>({
   },
   paymentStatus: { type: String, enum: ['PENDING', 'PAID', 'REFUNDED', 'FAILED'], default: 'PENDING' },
   paymentReference: String,
+  paymentProof: { type: String, maxlength: 600 },
+  paymentVerified: { type: Boolean, default: false },
+  paymentVerifiedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  paymentVerifiedAt: Date,
+  isCustomOrder: { type: Boolean, default: false },
+  customRequest: { type: String, maxlength: 2000 },
+  customBaseFee: { type: Number, min: 0 },
+  stops: { type: [orderStopSchema], default: [] },
   reason: String,
   adminConfirmedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   adminConfirmedAt: Date,
@@ -152,6 +182,7 @@ const orderSchema = new Schema<IOrder>({
   completionTime: Date,
   orderDate: Date,
   preparationTime: Number,
+  readyAt: Date,
   review: { type: Schema.Types.ObjectId, ref: 'Review' },
   isReviewed: { type: Boolean, default: false },
   couponCode: String,

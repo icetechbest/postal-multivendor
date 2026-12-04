@@ -57,7 +57,7 @@ export const ensureOrderAccess = async (order: any, context: AuthContext, manage
   }
   if (!management && idOf(order.user) === context.user!.userId) return;
   if (order.rider && idOf(order.rider) === context.user!.userId) return;
-  if (['VENDOR', 'ADMIN'].includes(context.user!.role)) {
+  if (['VENDOR', 'ADMIN'].includes(context.user!.role) && order.restaurant) {
     const restaurant = await Restaurant.findById(idOf(order.restaurant));
     if (restaurant && idOf(restaurant.owner) === context.user!.userId) return;
   }
@@ -87,13 +87,22 @@ export const publishOrderUpdate = async (orderId: any, origin = 'backend', pushB
 /** Sends the order to its restaurant (pubsub + push). Called once an admin/staff member has confirmed it. */
 export const publishOrderToRestaurant = async (orderId: any, origin = 'placeOrder'): Promise<any> => {
   const order = await getPopulatedOrder(orderId);
+  // Custom orders have no restaurant: only the customer/rider/admin hear about them.
+  if (!order.restaurant) {
+    await publishOrderUpdate(order._id, origin);
+    return order;
+  }
   await pubsub.publish(`ORDER_PLACED_${idOf(order.restaurant)}`, { subscribePlaceOrder: order });
   await publishOrderUpdate(order._id, origin);
   const restaurant = order.restaurant as any;
   if (restaurant?.notificationToken && restaurant?.enableNotification !== false) {
-    await sendPushNotification(restaurant.notificationToken, 'New order', `Order ${order.orderId} has been placed`, {
-      orderId: idOf(order._id),
-    });
+    await sendPushNotification(
+      restaurant.notificationToken,
+      'طلب جديد',
+      `الطلب ${order.orderId} وصل وجاهز للتحضير`,
+      { _id: idOf(order._id), orderId: String(order.orderId || '') },
+      { channelId: 'orders', sound: 'beep3.mp3' }
+    );
   }
   return order;
 };
@@ -103,7 +112,8 @@ const notifyAdminsOfPendingOrder = async (order: any): Promise<void> => {
   await pubsub.publish(ADMIN_PENDING_ORDERS_CHANNEL, { subscriptionPendingOrders: order });
   const customer = order.user as any;
   const store = order.restaurant as any;
-  const summary = `${order.orderId} - ${customer?.name || ''} - ${store?.name || ''} - ${order.total}`;
+  const where = order.isCustomOrder ? `طلب حر: ${String(order.customRequest || '').slice(0, 60)}` : store?.name || '';
+  const summary = `${order.orderId} - ${customer?.name || ''} - ${where} - ${order.total}`;
   try {
     await WebNotification.create({ title: 'طلب جديد بانتظار التأكيد', body: summary, navigateTo: ADMIN_PENDING_ORDERS_PATH });
   } catch (error) {
@@ -214,6 +224,25 @@ export const notifyRiderAssigned = async (orderId: any, riderId: any): Promise<v
     });
   } catch (error) {
     console.warn('Rider assignment push failed:', error instanceof Error ? error.message : error);
+  }
+};
+
+/** Tells the assigned rider the restaurant finished preparing the order. */
+export const notifyRiderOrderReady = async (orderId: any): Promise<void> => {
+  try {
+    const order = await getPopulatedOrder(orderId);
+    if (!order.rider) return;
+    const rider = await User.findById(idOf(order.rider)).select('notificationToken');
+    const token = (rider as any)?.notificationToken;
+    if (!token) return;
+    const restaurantName = (order.restaurant as any)?.name;
+    await sendPushNotification(token, 'الطلب جاهز للاستلام', `الطلب ${order.orderId}${restaurantName ? ` جاهز في ${restaurantName}` : ' جاهز'}`, {
+      _id: idOf(order._id),
+      orderId: String(order.orderId || ''),
+      status: String(order.orderStatus || ''),
+    });
+  } catch (error) {
+    console.warn('Rider order-ready push failed:', error instanceof Error ? error.message : error);
   }
 };
 

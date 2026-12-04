@@ -18,6 +18,7 @@ export const appCompatTypeDefs = `#graphql
     # Store app
     acceptOrder(_id: String!, time: String): Order
     orderPickedUp(_id: String!): Order
+    markOrderReady(_id: String!): Order
     muteRing(orderId: String): Boolean
     toggleAvailability(restaurantId: String): Restaurant
     toggleStoreAvailability(restaurantId: String!): Restaurant

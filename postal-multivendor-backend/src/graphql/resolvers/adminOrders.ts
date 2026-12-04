@@ -139,15 +139,28 @@ export const adminOrderResolvers = {
 
       // Delivery orders: the admin picks the rider who will collect the order and sets the delivery price (never below the minimum).
       const needsDispatch = !current.isPickedUp;
-      const update: Record<string, any> = { orderStatus: 'PENDING', adminConfirmedBy: context.user!.userId, adminConfirmedAt: new Date() };
+      // Restaurants no longer accept or reject: once the admin confirms, the order is accepted automatically.
+      const confirmedAt = new Date();
+      // The restaurant's own preparation time wins; the env value is only the fallback.
+      const store = await Restaurant.findById(current.restaurant).select('preparationTime');
+      const defaultPrepMinutes = Number((store as any)?.preparationTime) || Number(process.env.DEFAULT_PREPARATION_MINUTES) || 20;
+      const update: Record<string, any> = {
+        orderStatus: 'ACCEPTED',
+        acceptedAt: confirmedAt,
+        preparationTime: defaultPrepMinutes,
+        adminConfirmedBy: context.user!.userId,
+        adminConfirmedAt: confirmedAt,
+      };
       if (note) update.adminNote = note;
       let rider: any = null;
       let walletToReturn = 0;
       if (needsDispatch) {
         const minFee = config.delivery.minFee;
-        const price = Number(args.deliveryCharges);
-        if (args.deliveryCharges === null || args.deliveryCharges === undefined || !Number.isFinite(price)) throw new ValidationError('Delivery price is required');
-        if (price < minFee) throw new ValidationError(`Delivery price cannot be less than ${minFee}`);
+        // Custom orders have a fixed price (first place) unless the admin overrides it.
+        const noPrice = args.deliveryCharges === null || args.deliveryCharges === undefined;
+        const price = current.isCustomOrder && noPrice ? Number(current.customBaseFee ?? config.customOrder.baseFee) : Number(args.deliveryCharges);
+        if (!Number.isFinite(price)) throw new ValidationError('Delivery price is required');
+        if (price < (current.isCustomOrder ? 0 : minFee)) throw new ValidationError(`Delivery price cannot be less than ${minFee}`);
         if (!args.riderId) throw new ValidationError('Choose the rider who will pick up the order');
         rider = await User.findOne({ _id: assertObjectId(args.riderId, 'rider'), role: 'RIDER', isActive: true });
         if (!rider) throw new ValidationError('Invalid rider');
@@ -161,15 +174,26 @@ export const adminOrderResolvers = {
         const now = new Date();
         Object.assign(update, {
           deliveryCharges,
+          ...(current.isCustomOrder ? { customBaseFee: deliveryCharges } : {}),
           total,
           walletUsed,
           ...(walletToReturn > 0 ? { paidAmount: Math.max(0, (current.paidAmount || 0) - walletToReturn) } : {}),
           ...(walletUsed > 0 && walletUsed >= total ? { paymentStatus: 'PAID' } : {}),
-          // Status stays PENDING: the restaurant has not accepted yet. The rider is stored on the
-          // order but only sees it once the restaurant accepts (see acceptOrder in appCompat.ts).
+          orderStatus: 'ASSIGNED',
           rider: rider._id,
           riderAssignedAt: now,
           assignedAt: now,
+        });
+      }
+      // InstaPay / Vodafone Cash: confirming the order means the admin checked the transfer screenshot, so mark it verified and paid.
+      if (['INSTAPAY', 'VODAFONE_CASH'].includes(current.paymentMethod)) {
+        if (!current.paymentProof) throw new ValidationError('This order has no transfer screenshot: reject it or ask the customer to send one');
+        Object.assign(update, {
+          paymentVerified: true,
+          paymentVerifiedBy: context.user!.userId,
+          paymentVerifiedAt: confirmedAt,
+          paymentStatus: 'PAID',
+          paidAmount: update.total ?? current.total,
         });
       }
       // Atomic transition: only one caller can move the order out of AWAITING_ADMIN.
@@ -181,12 +205,34 @@ export const adminOrderResolvers = {
       }
       if (walletToReturn > 0) await returnWallet(confirmed.user, walletToReturn);
       await audit(context, 'ADMIN_CONFIRM_ORDER', 'Order', id, { note, rider: rider ? idOf(rider._id) : undefined, deliveryCharges: needsDispatch ? confirmed.deliveryCharges : undefined });
-      // The restaurant only learns about the order now.
+      // The restaurant only learns about the order now, and it arrives already accepted.
       await publishOrderToRestaurant(confirmed._id, 'adminConfirmOrder');
-      // Take the order out of the zone feed so other riders can't grab it; the assigned rider is
-      // notified later, when the restaurant accepts.
-      if (rider) await publishZoneOrder(confirmed._id, 'remove');
+      await publishOrderUpdate(confirmed._id, 'adminConfirmOrder');
+      if (rider) {
+        await publishRiderAssignment(confirmed._id, rider._id, 'new');
+        await publishZoneOrder(confirmed._id, 'remove');
+        await notifyRiderAssigned(confirmed._id, rider._id);
+      }
       return getPopulatedOrder(confirmed._id);
+    },
+    /** Re-check a transfer after the fact (e.g. the money never arrived): unverified orders cannot be picked up or delivered. */
+    adminVerifyPayment: async (_parent: unknown, args: { id: string; verified: boolean; note?: string | null }, context: AuthContext) => {
+      requirePlatformReader(context);
+      const id = assertObjectId(args.id, 'order');
+      const order = await Order.findById(id);
+      if (!order) throw new NotFoundError('Order');
+      if (!['INSTAPAY', 'VODAFONE_CASH'].includes(order.paymentMethod)) throw new ValidationError('Only transfer payments can be verified');
+      if (['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.orderStatus)) throw new ValidationError('This order is already closed');
+      const now = new Date();
+      order.paymentVerified = !!args.verified;
+      order.paymentVerifiedBy = context.user!.userId as any;
+      order.paymentVerifiedAt = now;
+      order.paymentStatus = args.verified ? 'PAID' : 'PENDING';
+      order.paidAmount = args.verified ? order.total : 0;
+      if (args.note?.trim()) order.adminNote = args.note.trim();
+      await order.save();
+      await audit(context, args.verified ? 'ADMIN_VERIFY_PAYMENT' : 'ADMIN_UNVERIFY_PAYMENT', 'Order', id, { note: args.note?.trim() });
+      return publishOrderUpdate(order._id, 'adminVerifyPayment');
     },
     adminRejectOrder: async (_parent: unknown, args: { id: string; reason: string }, context: AuthContext) => {
       requirePlatformReader(context);
@@ -223,9 +269,16 @@ export const adminOrderResolvers = {
         if (!['ADMIN', 'STAFF'].includes(context.user!.role)) throw new AuthorizationError();
         throw new ValidationError('This order is waiting for admin confirmation; use adminConfirmOrder or adminRejectOrder');
       }
+      if (context.user!.role === 'VENDOR' && ['CANCELLED', 'ACCEPTED'].includes(status)) {
+        if (status === 'ACCEPTED') return getPopulatedOrder(order._id);
+        throw new AuthorizationError('Restaurants cannot reject orders');
+      }
       const now = new Date();
       order.orderStatus = status as typeof order.orderStatus;
       if (status === 'ACCEPTED') order.acceptedAt = now;
+      // Rider already assigned: accepting moves the order straight to ASSIGNED and reveals it to the rider.
+      const preAssignedRider = status === 'ACCEPTED' && order.rider ? order.rider : null;
+      if (preAssignedRider) order.orderStatus = 'ASSIGNED';
       if (status === 'PICKED') {
         order.pickedAt = now;
         order.isPickedUp = true;
@@ -247,7 +300,12 @@ export const adminOrderResolvers = {
       if (['DELIVERED', 'COMPLETED'].includes(status)) await awardCoinsForOrder(order._id);
       if (['DELIVERED', 'COMPLETED'].includes(status)) await settleRiderForOrder(order._id);
       if (status === 'CANCELLED') await refundCoinsForOrder(order._id);
-      return publishOrderUpdate(order._id, 'updateStatus');
+      const updatedOrder = await publishOrderUpdate(order._id, 'updateStatus');
+      if (preAssignedRider) {
+        await publishRiderAssignment(order._id, preAssignedRider, 'new');
+        await notifyRiderAssigned(order._id, preAssignedRider);
+      }
+      return updatedOrder;
     },
     assignRider: async (_parent: unknown, args: { id?: string; orderId?: string; riderId: string }, context: AuthContext) => {
       requireRole(context, ['ADMIN', 'STAFF', 'VENDOR']);

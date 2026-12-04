@@ -89,7 +89,11 @@ const baseTypeDefs = `#graphql
     editFood(foodInput: FoodInput!): Restaurant!
     deleteFood(id: String!, restaurant: String, categoryId: String): Food!
     updateFoodOutOfStock(id: String!, restaurant: String, categoryId: String, isAvailable: Boolean): Boolean!
-    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean): Order!
+    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean, paymentProof: String): Order!
+    uploadReceiptImage(image: String!): ImageUploadResult!
+    placeCustomOrder(request: String!, address: AddressInput!, orderDate: String!, tipping: Float): Order!
+    riderAddOrderStop(id: ID!, name: String!, paidAmount: Float!, receiptUrl: String, note: String): Order!
+    riderRemoveOrderStop(id: ID!, stopId: ID!): Order!
     updateOrderStatus(id: ID!, status: String!, reason: String): Order!
     assignRider(id: String, orderId: String, riderId: String!): Order!
     abortOrder(id: String!, reason: String): Order!
@@ -194,6 +198,7 @@ const baseTypeDefs = `#graphql
     username: String
     password: String
     deliveryTime: Int
+    preparationTime: Int
     minimumOrder: Float
     salesTax: Float
     tax: Float
@@ -316,6 +321,15 @@ const baseTypeDefs = `#graphql
     updatedAt: Date
   }
 
+  type OrderStop {
+    _id: ID!
+    name: String
+    paidAmount: Float
+    receiptUrl: String
+    note: String
+    createdAt: Date
+  }
+
   type Order {
     _id: ID!
     id: ID
@@ -356,6 +370,7 @@ const baseTypeDefs = `#graphql
     completionTime: Date
     orderDate: Date
     preparationTime: Int
+    readyAt: Date
     review: Review
     isReviewed: Boolean
     isPickedUp: Boolean
@@ -365,6 +380,12 @@ const baseTypeDefs = `#graphql
     coinsUsed: Int
     coinsDiscount: Float
     instructions: String
+    paymentProof: String
+    paymentVerified: Boolean
+    paymentVerifiedAt: Date
+    isCustomOrder: Boolean
+    customRequest: String
+    stops: [OrderStop!]
     zone: Zone
     selectedPrepTime: Int
     createdAt: Date
@@ -810,6 +831,7 @@ const baseTypeDefs = `#graphql
     shopType: String
     cuisines: [String!]
     deliveryTime: Int
+    preparationTime: Int
     minimumOrder: Float
     salesTax: Float
     orderPrefix: String
@@ -826,6 +848,7 @@ const baseTypeDefs = `#graphql
     image: String
     logo: String
     deliveryTime: Int
+    preparationTime: Int
     minimumOrder: Float
     salesTax: Float
     isAvailable: Boolean

@@ -120,7 +120,13 @@ export const appFieldResolvers: Record<string, any> = {
     status: (parent: any) => parent.status || parent.orderStatus,
     isActive: (parent: any) => parent.isActive !== false,
     restaurant: async (parent: any) => reference(parent.restaurant, Restaurant),
-    user: async (parent: any) => reference(parent.user, User),
+    // Restaurants only see the customer's first name: no address, phone or email (the rider handles the customer).
+    user: async (parent: any, _args: unknown, context: AuthContext) => {
+      const customer = await reference(parent.user, User);
+      if (customer && context?.user?.role === 'VENDOR') return { _id: customer._id, id: idOf(customer._id), name: customer.name };
+      return customer;
+    },
+    deliveryAddress: (parent: any, _args: unknown, context: AuthContext) => (context?.user?.role === 'VENDOR' ? null : parent.deliveryAddress ?? null),
     rider: async (parent: any) => reference(parent.rider, User),
     review: async (parent: any) => reference(parent.review, Review),
     assignedAt: (parent: any) => parent.assignedAt || parent.riderAssignedAt || null,
