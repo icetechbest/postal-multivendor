@@ -818,7 +818,10 @@ riderLogin: async (
     const previousRider = idOf(order.rider);
     order.rider = rider._id;
     const restaurantAccepted = order.orderStatus !== 'PENDING';
-    if (restaurantAccepted) order.orderStatus = 'ASSIGNED';
+    if (restaurantAccepted) {
+      order.orderStatus = 'ASSIGNED';
+      order.riderHeld = false; // choosing a rider by hand calls him right away
+    }
     order.riderAssignedAt = new Date();
     order.assignedAt = order.riderAssignedAt;
     await order.save();

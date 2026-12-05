@@ -11,7 +11,15 @@ import { Address } from '../../models/Address';
 import { ChatMessage } from '../../models/ChatMessage';
 import { AuthContext } from '../../middleware/auth';
 import config from '../../config';
+import { estimateOrderEta } from '../../services/eta';
 import { getReviewData, idOf } from './appHelpers';
+
+// A populated document is used as is; a bare id is loaded. (ObjectId has an `_id` getter, so that test can't tell them apart.)
+const loadDocument = async (value: any, model: any) => {
+  if (!value) return null;
+  if (typeof value === 'object' && ('name' in value || 'location' in value || 'preparationTime' in value)) return value;
+  return model.findById(value).lean();
+};
 
 const reference = async (value: any, model: any) => {
   if (!value) return null;
@@ -131,7 +139,21 @@ export const appFieldResolvers: Record<string, any> = {
     rider: async (parent: any) => reference(parent.rider, User),
     review: async (parent: any) => reference(parent.review, Review),
     assignedAt: (parent: any) => parent.assignedAt || parent.riderAssignedAt || null,
-    expectedTime: (parent: any) => parent.expectedTime || parent.estimatedDeliveryTime || null,
+    // Live estimate (see services/eta.ts): follows the order's real stage, the rider's position and the kitchen,
+    // instead of the figure fixed when the order was placed. Falls back to that stored figure if it can't be computed.
+    expectedTime: async (parent: any) => {
+      try {
+        const estimate = estimateOrderEta({
+          order: parent,
+          restaurant: await loadDocument(parent.restaurant, Restaurant),
+          rider: parent.rider ? await loadDocument(parent.rider, User) : null,
+        });
+        if (estimate) return estimate;
+      } catch (error) {
+        console.warn('ETA estimate failed:', error instanceof Error ? error.message : error);
+      }
+      return parent.expectedTime || parent.estimatedDeliveryTime || null;
+    },
     completionTime: (parent: any) => parent.completionTime || parent.completedAt || null,
     isRinged: (parent: any) => Boolean(parent.isRinged),
     isRiderRinged: (parent: any) => Boolean(parent.isRiderRinged),

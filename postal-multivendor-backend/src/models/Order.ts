@@ -54,6 +54,8 @@ export interface IOrder extends Document {
   completionTime?: Date;
   orderDate?: Date;
   preparationTime?: number;
+  /** A rider is chosen but not called yet: the order stays hidden from him until the restaurant says it is ready. */
+  riderHeld?: boolean;
   readyAt?: Date;
   review?: any;
   isReviewed: boolean;
@@ -182,6 +184,7 @@ const orderSchema = new Schema<IOrder>({
   completionTime: Date,
   orderDate: Date,
   preparationTime: Number,
+  riderHeld: { type: Boolean, default: false },
   readyAt: Date,
   review: { type: Schema.Types.ObjectId, ref: 'Review' },
   isReviewed: { type: Boolean, default: false },

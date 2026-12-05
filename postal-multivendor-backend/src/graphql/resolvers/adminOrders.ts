@@ -9,7 +9,7 @@ import { pubsub } from '../../services/pubsub';
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from '../../utils/errors';
 import { assertRiderCanTakeOrders, settleRiderForOrder } from '../../services/riderWallet';
 import { awardCoinsForOrder, refundCoinsForOrder } from '../../services/coins';
-import { ADMIN_PENDING_ORDERS_CHANNEL, AWAITING_ADMIN, ensureOrderAccess, getPopulatedOrder, idOf, notifyCustomerCancelled, notifyRiderAssigned, publishOrderToRestaurant, publishOrderUpdate, publishRiderAssignment, publishZoneOrder } from './appHelpers';
+import { ADMIN_PENDING_ORDERS_CHANNEL, AWAITING_ADMIN, ensureOrderAccess, getPopulatedOrder, holdRiderUntilReady, idOf, notifyCustomerCancelled, notifyRiderAssigned, publishOrderToRestaurant, publishOrderUpdate, publishRiderAssignment, publishZoneOrder } from './appHelpers';
 import { assertObjectId, audit, cleanId, dateRange, escapeRegex, pageParams, requirePlatformReader } from './adminHelpers';
 
 const STATUSES = ['AWAITING_ADMIN', 'PENDING', 'ACCEPTED', 'ASSIGNED', 'PICKED', 'DELIVERED', 'COMPLETED', 'CANCELLED'];
@@ -152,6 +152,8 @@ export const adminOrderResolvers = {
         adminConfirmedAt: confirmedAt,
       };
       if (note) update.adminNote = note;
+      // Orders without a restaurant ("order anything") are never held: nobody would ever tell the rider to come.
+      const hold = holdRiderUntilReady() && !current.isCustomOrder && Boolean(current.restaurant);
       let rider: any = null;
       let walletToReturn = 0;
       if (needsDispatch) {
@@ -179,10 +181,9 @@ export const adminOrderResolvers = {
           walletUsed,
           ...(walletToReturn > 0 ? { paidAmount: Math.max(0, (current.paidAmount || 0) - walletToReturn) } : {}),
           ...(walletUsed > 0 && walletUsed >= total ? { paymentStatus: 'PAID' } : {}),
-          orderStatus: 'ASSIGNED',
           rider: rider._id,
-          riderAssignedAt: now,
-          assignedAt: now,
+          // Reserved only: the order stays ACCEPTED (the kitchen is working) and the rider is called later.
+          ...(hold ? { orderStatus: 'ACCEPTED', riderHeld: true } : { orderStatus: 'ASSIGNED', riderAssignedAt: now, assignedAt: now }),
         });
       }
       // InstaPay / Vodafone Cash: confirming the order means the admin checked the transfer screenshot, so mark it verified and paid.
@@ -208,7 +209,8 @@ export const adminOrderResolvers = {
       // The restaurant only learns about the order now, and it arrives already accepted.
       await publishOrderToRestaurant(confirmed._id, 'adminConfirmOrder');
       await publishOrderUpdate(confirmed._id, 'adminConfirmOrder');
-      if (rider) {
+      // A reserved rider hears nothing yet: markOrderReady (the restaurant's "come now") calls him.
+      if (rider && !hold) {
         await publishRiderAssignment(confirmed._id, rider._id, 'new');
         await publishZoneOrder(confirmed._id, 'remove');
         await notifyRiderAssigned(confirmed._id, rider._id);
@@ -276,9 +278,13 @@ export const adminOrderResolvers = {
       const now = new Date();
       order.orderStatus = status as typeof order.orderStatus;
       if (status === 'ACCEPTED') order.acceptedAt = now;
+      if (status !== 'ACCEPTED') order.riderHeld = false;
       // Rider already assigned: accepting moves the order straight to ASSIGNED and reveals it to the rider.
       const preAssignedRider = status === 'ACCEPTED' && order.rider ? order.rider : null;
-      if (preAssignedRider) order.orderStatus = 'ASSIGNED';
+      if (preAssignedRider) {
+        order.orderStatus = 'ASSIGNED';
+        order.riderHeld = false;
+      }
       if (status === 'PICKED') {
         order.pickedAt = now;
         order.isPickedUp = true;
@@ -321,7 +327,10 @@ export const adminOrderResolvers = {
       const previousRider = idOf(order.rider);
       order.rider = rider._id as any;
       const restaurantAccepted = order.orderStatus !== 'PENDING';
-      if (restaurantAccepted) order.orderStatus = 'ASSIGNED';
+      if (restaurantAccepted) {
+        order.orderStatus = 'ASSIGNED';
+        order.riderHeld = false; // choosing a rider by hand calls him right away
+      }
       order.riderAssignedAt = new Date();
       order.assignedAt = order.riderAssignedAt;
       await order.save();

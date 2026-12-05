@@ -385,6 +385,7 @@ const baseTypeDefs = `#graphql
     paymentVerifiedAt: Date
     isCustomOrder: Boolean
     orderKind: String
+    riderHeld: Boolean
     customRequest: String
     stops: [OrderStop!]
     zone: Zone

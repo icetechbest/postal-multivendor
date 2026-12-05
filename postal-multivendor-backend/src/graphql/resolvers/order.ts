@@ -393,6 +393,7 @@ export const orderResolvers = {
 
       order.rider = rider._id as any;
       order.orderStatus = 'ASSIGNED';
+      order.riderHeld = false; // choosing a rider by hand calls him right away
       order.riderAssignedAt = new Date();
       await order.save();
 

@@ -294,10 +294,24 @@ const markOrderReady = async (orderId: string, context: AuthContext) => {
   ensureRestaurantOwner(restaurant, context);
   if (!['ACCEPTED', 'ASSIGNED'].includes(order.orderStatus)) throw new ValidationError('Only orders that are being prepared can be marked as ready');
   // Idempotent: a second tap must not notify the rider again.
-  if (order.readyAt) return publishOrderUpdate(order._id, 'markOrderReady');
-  order.readyAt = new Date();
+  if (order.readyAt && !order.riderHeld) return publishOrderUpdate(order._id, 'markOrderReady');
+  const now = new Date();
+  order.readyAt = order.readyAt || now;
+  // The admin already chose the rider and he has been waiting out of sight: "come now" hands him the order,
+  // nobody has to pick a rider a second time.
+  const releasing = Boolean(order.riderHeld && order.rider);
+  if (releasing) {
+    order.riderHeld = false;
+    order.orderStatus = 'ASSIGNED';
+    order.riderAssignedAt = now;
+    order.assignedAt = now;
+  }
   await order.save();
   const updated = await publishOrderUpdate(order._id, 'markOrderReady');
+  if (releasing) {
+    await publishRiderAssignment(order._id, order.rider, 'new');
+    await publishZoneOrder(order._id, 'remove');
+  }
   await notifyRiderOrderReady(order._id);
   return updated;
 };
@@ -375,6 +389,7 @@ const updateOrderStatusRider = async (orderId: string, status: string, context: 
   // Riders may only move their own order forward: ASSIGNED -> PICKED -> DELIVERED.
   // (Admins keep full control.) Re-sending the current status is a harmless no-op.
   if (context.user!.role === 'RIDER') {
+    if (order.riderHeld) throw new ValidationError('The restaurant has not called you for this order yet');
     if (order.orderStatus === normalized) return publishOrderUpdate(order._id, 'updateOrderStatusRider');
     const allowed: Record<string, string[]> = { PICKED: ['ASSIGNED', 'ACCEPTED'], DELIVERED: ['PICKED'] };
     if (!allowed[normalized]?.includes(order.orderStatus)) {
@@ -384,6 +399,7 @@ const updateOrderStatusRider = async (orderId: string, status: string, context: 
 
   const now = new Date();
   order.orderStatus = normalized as typeof order.orderStatus;
+  order.riderHeld = false;
   if (normalized === 'PICKED') {
     order.pickedAt = now;
     order.isPickedUp = true;
@@ -471,6 +487,7 @@ export const appCompatResolvers = {
       if (context.user!.role !== 'ADMIN') {
         filter.rider = context.user!.userId;
         filter.orderStatus = { $nin: ['AWAITING_ADMIN', 'PENDING'] };
+        filter.riderHeld = { $ne: true }; // reserved for him, but the restaurant has not called him yet
       }
       return Order.find(filter)
         .populate('restaurant')

@@ -22,6 +22,7 @@ import { typeDefs } from './graphql/typeDefs';
 import { authenticate, AuthContext } from './middleware/auth';
 import { paymentRoutes } from './routes/payments';
 import { startAdminConfirmTimeout } from './services/adminConfirmTimeout';
+import { startRiderAutoCall } from './services/riderCall';
 import { bootstrapDatabase } from './services/bootstrap';
 
 const connectionToken = (params: any, headers?: any): string | undefined =>
@@ -303,6 +304,7 @@ const startServer = async () => {
   console.log('Auth Rate Limit: 10,000 / 15 minutes');
 
   const adminConfirmTimer = startAdminConfirmTimeout();
+  const riderAutoCallTimer = startRiderAutoCall();
 
   // =========================================================
   // GRACEFUL SHUTDOWN
@@ -313,6 +315,9 @@ const startServer = async () => {
 
     if (adminConfirmTimer) {
       clearInterval(adminConfirmTimer);
+    }
+    if (riderAutoCallTimer) {
+      clearInterval(riderAutoCallTimer);
     }
 
     await apollo.stop();

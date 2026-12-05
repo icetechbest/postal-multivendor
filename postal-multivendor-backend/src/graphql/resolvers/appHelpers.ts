@@ -246,6 +246,13 @@ export const notifyRiderOrderReady = async (orderId: any): Promise<void> => {
   }
 };
 
+/**
+ * When the admin confirms an order and picks the rider, the rider is only RESERVED: he sees nothing and gets no
+ * call until the restaurant says the order is ready ("come now"). HOLD_RIDER_UNTIL_READY=false restores the old
+ * behaviour (the rider is called the moment the admin confirms).
+ */
+export const holdRiderUntilReady = (): boolean => String(process.env.HOLD_RIDER_UNTIL_READY ?? 'true').toLowerCase() !== 'false';
+
 /** Push an unassigned order into (origin "new") or out of (origin "remove") a zone feed. */
 export const publishZoneOrder = async (orderId: any, origin: 'new' | 'remove'): Promise<void> => {
   const order = await getPopulatedOrder(orderId);
