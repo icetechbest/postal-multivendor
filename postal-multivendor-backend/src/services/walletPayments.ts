@@ -6,13 +6,15 @@ import { round2, writeLedger } from './riderWallet';
 /**
  * Customer wallet payments (money wallet, see addChangeToCustomerWallet).
  *
- * takeWalletForOrder: atomically removes min(balance, total) from the wallet. Returns the amount taken (0 = nothing).
+ * takeWalletForOrder: atomically removes min(balance, total, requested) from the wallet. `requested` is the amount the
+ * customer chose to pay from the wallet (omit it to use as much as possible). Returns the amount taken (0 = nothing).
  * returnWallet: puts it back (used when creating the order fails or the order is cancelled).
  */
-export const takeWalletForOrder = async (userId: unknown, total: number): Promise<number> => {
+export const takeWalletForOrder = async (userId: unknown, total: number, requested?: number): Promise<number> => {
   const user = await User.findById(String(userId)).select('walletBalance');
   const balance = round2(user?.walletBalance || 0);
-  const amount = round2(Math.min(balance, total));
+  const cap = requested === undefined ? Infinity : Math.max(0, round2(requested));
+  const amount = round2(Math.min(balance, total, cap));
   if (!(amount > 0)) return 0;
   const updated = await User.findOneAndUpdate({ _id: new Types.ObjectId(String(userId)), walletBalance: { $gte: amount } }, { $inc: { walletBalance: -amount } }, { new: true });
   return updated ? amount : -1; // -1: balance changed under us

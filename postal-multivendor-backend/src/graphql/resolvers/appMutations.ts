@@ -739,9 +739,12 @@ riderLogin: async (
     if (paymentProof.length > 600) throw new ValidationError('Invalid transfer screenshot');
     // Paying (part of) the order from the customer's money wallet. Cash-on-delivery only: the rider then collects the rest.
     let walletUsed = 0;
-    if (args.useWallet) {
+    // walletAmount: how much the customer chose to pay from the wallet (never more than the balance or the total).
+    const walletAmountArg = args.walletAmount === undefined || args.walletAmount === null ? undefined : Number(args.walletAmount);
+    if (walletAmountArg !== undefined && (!Number.isFinite(walletAmountArg) || walletAmountArg < 0)) throw new ValidationError('Invalid wallet amount');
+    if (args.useWallet && walletAmountArg !== 0) {
       if (paymentMethod !== 'COD') throw new ValidationError('The wallet can only be combined with cash on delivery');
-      const taken = await takeWalletForOrder(context.user!.userId, total);
+      const taken = await takeWalletForOrder(context.user!.userId, total, walletAmountArg);
       if (taken < 0) throw new ValidationError('Your wallet balance changed, please try again');
       walletUsed = taken;
     }

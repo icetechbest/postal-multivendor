@@ -89,7 +89,7 @@ const baseTypeDefs = `#graphql
     editFood(foodInput: FoodInput!): Restaurant!
     deleteFood(id: String!, restaurant: String, categoryId: String): Food!
     updateFoodOutOfStock(id: String!, restaurant: String, categoryId: String, isAvailable: Boolean): Boolean!
-    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean, paymentProof: String): Order!
+    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean, walletAmount: Float, paymentProof: String): Order!
     uploadReceiptImage(image: String!): ImageUploadResult!
     placeCustomOrder(request: String!, address: AddressInput!, orderDate: String!, tipping: Float): Order!
     riderAddOrderStop(id: ID!, name: String!, paidAmount: Float!, receiptUrl: String, note: String): Order!

@@ -132,6 +132,15 @@ export const appFieldResolvers: Record<string, any> = {
     // Restaurants only see the customer's first name: no address, phone or email (the rider handles the customer).
     user: async (parent: any, _args: unknown, context: AuthContext) => {
       const customer = await reference(parent.user, User);
+      if (customer && parent.__publicReview) {
+        const digits = String(customer.phone || '').replace(/\D/g, '');
+        return {
+          _id: customer._id,
+          id: idOf(customer._id),
+          name: String(customer.name || '').trim().split(/\s+/)[0] || null,
+          phone: digits.length >= 3 ? `***${digits.slice(-3)}` : null,
+        };
+      }
       if (customer && context?.user?.role === 'VENDOR') return { _id: customer._id, id: idOf(customer._id), name: customer.name };
       return customer;
     },
@@ -177,7 +186,15 @@ export const appFieldResolvers: Record<string, any> = {
     food: (parent: any) => idOf(parent.food),
   },
   Review: {
-    order: async (parent: any) => reference(parent.order, Order),
+    // Public review lists show the reviewer's first name and the last 3 digits of the phone only
+    // (see Order.user); the platform staff keep the full customer record.
+    order: async (parent: any, _args: unknown, context: AuthContext) => {
+      const order = await reference(parent.order, Order);
+      if (!order || ['ADMIN', 'STAFF'].includes(context?.user?.role as string)) return order;
+      const plain = typeof (order as any).toObject === 'function' ? (order as any).toObject() : { ...(order as any) };
+      plain.__publicReview = true;
+      return plain;
+    },
     restaurant: async (parent: any) => reference(parent.restaurant, Restaurant),
   },
   Coupon: {
