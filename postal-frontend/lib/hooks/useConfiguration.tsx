@@ -53,6 +53,12 @@ export const useConfiguration = () => {
   const COINS_ENABLED = configuration?.coinsEnabled ?? true;
   const COINS_PER_CURRENCY_UNIT = configuration?.coinsPerCurrencyUnit ?? 0.1;
   const COIN_VALUE = configuration?.coinValue ?? 0.5;
+  const INSTAPAY_ENABLED = configuration?.instapayEnabled ?? false;
+  const INSTAPAY_ADDRESS = configuration?.instapayAddress ?? '';
+  const INSTAPAY_ACCOUNT_NAME = configuration?.instapayAccountName ?? '';
+  const VODAFONE_CASH_ENABLED = configuration?.vodafoneCashEnabled ?? false;
+  const VODAFONE_CASH_NUMBER = configuration?.vodafoneCashNumber ?? '';
+  const VODAFONE_CASH_ACCOUNT_NAME = configuration?.vodafoneCashAccountName ?? '';
   const COST_TYPE = configuration?.costType || 'perKM';
   const TWILIO_ACCOUNT_SID = configuration?.twilioAccountSid;
   const TWILIO_AUTH_TOKEN = configuration?.twilioAuthToken;
@@ -102,6 +108,12 @@ export const useConfiguration = () => {
     COINS_ENABLED,
     COINS_PER_CURRENCY_UNIT,
     COIN_VALUE,
+    INSTAPAY_ENABLED,
+    INSTAPAY_ADDRESS,
+    INSTAPAY_ACCOUNT_NAME,
+    VODAFONE_CASH_ENABLED,
+    VODAFONE_CASH_NUMBER,
+    VODAFONE_CASH_ACCOUNT_NAME,
     COST_TYPE,
 
     // TWILIO

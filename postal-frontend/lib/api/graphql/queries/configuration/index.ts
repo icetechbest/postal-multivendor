@@ -58,6 +58,12 @@ export const GET_CONFIGURATION = gql`
       coinsEnabled
       coinsPerCurrencyUnit
       coinValue
+      instapayEnabled
+      instapayAddress
+      instapayAccountName
+      vodafoneCashEnabled
+      vodafoneCashNumber
+      vodafoneCashAccountName
     }
   }
 `;

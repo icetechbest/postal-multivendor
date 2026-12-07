@@ -213,3 +213,19 @@ export const SAVE_COINS_CONFIGURATION = gql`
     }
   }
 `;
+
+export const SAVE_PAYMENT_TRANSFER_CONFIGURATION = gql`
+  mutation SAVE_PAYMENT_TRANSFER_CONFIGURATION(
+    $configurationInput: PaymentTransferConfigurationInput!
+  ) {
+    savePaymentTransferConfiguration(configurationInput: $configurationInput) {
+      _id
+      instapayEnabled
+      instapayAddress
+      instapayAccountName
+      vodafoneCashEnabled
+      vodafoneCashNumber
+      vodafoneCashAccountName
+    }
+  }
+`;

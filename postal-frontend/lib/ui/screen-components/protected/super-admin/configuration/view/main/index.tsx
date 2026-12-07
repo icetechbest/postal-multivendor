@@ -12,6 +12,7 @@ import AppConfigAddForm from '../../add-form/app-config';
 import VerificationAddForm from '../../add-form/verification';
 import CurrencyAddForm from '../../add-form/currency';
 import CoinsAddForm from '../../add-form/coins';
+import PaymentTransferAddForm from '../../add-form/payment-transfer';
 import AppVersionAddForm from '../../add-form/app-versions';
 
 const ConfigMain = () => {
@@ -21,6 +22,7 @@ const ConfigMain = () => {
       <CurrencyAddForm />
       <DeliveryRateAddForm />
       <CoinsAddForm />
+      <PaymentTransferAddForm />
       <TwilioAddForm />
       <SentryAddForm />
       <GoogleApiAddForm />

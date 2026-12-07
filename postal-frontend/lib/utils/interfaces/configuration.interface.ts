@@ -63,6 +63,12 @@ export interface IConfiguration {
   coinsEnabled?: boolean;
   coinsPerCurrencyUnit?: number;
   coinValue?: number;
+  instapayEnabled?: boolean;
+  instapayAddress?: string;
+  instapayAccountName?: string;
+  vodafoneCashEnabled?: boolean;
+  vodafoneCashNumber?: string;
+  vodafoneCashAccountName?: string;
 }
 
 export interface IConfigurationUnresolved {
