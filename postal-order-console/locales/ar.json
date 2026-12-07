@@ -109,6 +109,7 @@
     "reasonRequired": "سبب الرفض مطلوب.",
     "riderLabel": "السواق (مطلوب)",
     "riderPlaceholder": "اختر سواق…",
+    "riderHoldHint": "السواق بيتحجز بس: هيتنده لوحده لما المطعم يقول إن الطلب جاهز. مش محتاج تختاره تاني.",
     "riderOffline": "غير متاح",
     "priceLabel": "سعر التوصيل (مطلوب)",
     "priceHint": "الحد الأدنى {min}"

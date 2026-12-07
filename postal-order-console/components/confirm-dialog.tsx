@@ -101,6 +101,9 @@ export const ConfirmDialog = ({ order, busy, onCancel, onConfirm }: IConfirmDial
                   </option>
                 ))}
               </select>
+              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+                {t('riderHoldHint')}
+              </span>
             </label>
             <label className="block space-y-1 text-sm">
               <span className="font-medium">{t('priceLabel')}</span>

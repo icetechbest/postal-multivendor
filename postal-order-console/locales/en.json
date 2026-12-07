@@ -109,6 +109,7 @@
     "reasonRequired": "A rejection reason is required.",
     "riderLabel": "Rider (required)",
     "riderPlaceholder": "Choose a rider…",
+    "riderHoldHint": "The rider is only reserved: he is called automatically when the restaurant marks the order ready. You do not need to choose him again.",
     "riderOffline": "unavailable",
     "priceLabel": "Delivery price (required)",
     "priceHint": "Minimum {min}"
