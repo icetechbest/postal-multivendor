@@ -219,6 +219,13 @@ const connect = async (): Promise<void> => {
         status.lastError = 'The device was unlinked from WhatsApp';
         return;
       }
+      // Another server instance (e.g. the previous Railway deploy still running) took over the same number:
+      // reconnecting would start a fight where each one kicks the other out, so stay disconnected.
+      if (code === DisconnectReason.connectionReplaced) {
+        status.state = 'disconnected';
+        status.lastError = 'This number is being used by another server instance. It will reconnect after the next restart';
+        return;
+      }
       const registered = state.creds.registered || status.state === 'connected';
       // Linking in progress: WhatsApp restarts the connection once the code is entered (restartRequired).
       if (code === DisconnectReason.restartRequired) {
