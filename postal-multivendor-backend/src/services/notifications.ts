@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import twilio from 'twilio';
 import config from '../config';
+import { isWhatsAppConnected, sendWhatsAppText } from './whatsappSession';
 
 const emailConfigured = () => process.env.EMAIL_ENABLED === 'true' && Boolean(config.email.host && config.email.user && config.email.password);
 const smsConfigured = () => process.env.TWILIO_ENABLED === 'true' && Boolean(config.twilio.accountSid && config.twilio.authToken && config.twilio.phoneNumber);
@@ -36,7 +37,7 @@ export const sendSms = async (to: string, body: string): Promise<void> => {
 const whatsappConfigured = () => process.env.WHATSAPP_ENABLED === 'true' && Boolean(config.whatsapp.token && config.whatsapp.phoneNumberId && config.whatsapp.otpTemplate);
 
 // WhatsApp wants digits only with the country code (no "+", no leading zeros).
-const toWhatsAppNumber = (raw: string): string => {
+export const toWhatsAppNumber = (raw: string): string => {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
   else if (digits.startsWith('0')) digits = `${config.whatsapp.defaultCountryCode}${digits.slice(1)}`;
@@ -68,6 +69,19 @@ export const sendWhatsAppOtp = async (to: string, otp: string): Promise<void> =>
  */
 export const sendOtpMessage = async (to: string, otp: string, expiryMinutes: number): Promise<void> => {
   const body = `Your verification code is ${otp}. It expires in ${expiryMinutes} minutes.`;
+  // 1) The linked WhatsApp number (paired from the admin panel): free, no templates needed.
+  if (isWhatsAppConnected()) {
+    try {
+      await sendWhatsAppText(
+        toWhatsAppNumber(to),
+        `كود التحقق الخاص بك: *${otp}*\nصالح لمدة ${expiryMinutes} دقائق. لا تشاركه مع أي شخص.\n\nYour verification code: *${otp}* (valid for ${expiryMinutes} minutes).`
+      );
+      return;
+    } catch (error) {
+      console.error('WhatsApp (linked number) OTP delivery failed:', error instanceof Error ? error.message : error);
+    }
+  }
+  // 2) WhatsApp Cloud API, 3) Twilio SMS.
   if (whatsappConfigured()) {
     try {
       await sendWhatsAppOtp(to, otp);

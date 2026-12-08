@@ -7,7 +7,19 @@ const baseTypeDefs = `#graphql
   scalar JSON
   directive @client on FIELD
 
+  type OrderQuote {
+    orderAmount: Float!
+    deliveryCharges: Float!
+    taxationAmount: Float!
+    discount: Float!
+    tipping: Float!
+    coinsDiscount: Float!
+    maxCoins: Int!
+    total: Float!
+  }
+
   type Query {
+    orderQuote(restaurant: String!, orderInput: [OrderInput!]!, address: AddressInput!, isPickedUp: Boolean!, couponCode: String, tipping: Float, coinsToUse: Int): OrderQuote!
     profile: User
     lastOrderCreds: RiderCreds
     users: [User!]!
@@ -89,7 +101,7 @@ const baseTypeDefs = `#graphql
     editFood(foodInput: FoodInput!): Restaurant!
     deleteFood(id: String!, restaurant: String, categoryId: String): Food!
     updateFoodOutOfStock(id: String!, restaurant: String, categoryId: String, isAvailable: Boolean): Boolean!
-    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean, walletAmount: Float, paymentProof: String): Order!
+    placeOrder(restaurant: String!, orderInput: [OrderInput!]!, paymentMethod: String!, couponCode: String, tipping: Float!, taxationAmount: Float!, address: AddressInput!, orderDate: String!, isPickedUp: Boolean!, deliveryCharges: Float!, instructions: String, coinsToUse: Int, useWallet: Boolean, walletAmount: Float, paymentProof: String, paymentSenderNumber: String): Order!
     uploadReceiptImage(image: String!): ImageUploadResult!
     placeCustomOrder(request: String!, address: AddressInput!, orderDate: String!, tipping: Float): Order!
     riderAddOrderStop(id: ID!, name: String!, paidAmount: Float!, receiptUrl: String, note: String): Order!
@@ -381,6 +393,7 @@ const baseTypeDefs = `#graphql
     coinsDiscount: Float
     instructions: String
     paymentProof: String
+    paymentSenderNumber: String
     paymentVerified: Boolean
     paymentVerifiedAt: Date
     isCustomOrder: Boolean

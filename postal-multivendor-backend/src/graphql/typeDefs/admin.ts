@@ -1,6 +1,7 @@
 // Admin-dashboard surface. Merged with the base schema in ./index.ts.
 export const adminTypeDefs = `#graphql
   extend type Query {
+    whatsappStatus: WhatsAppStatus!
     auditLogs(page: Int, limit: Int): AuditLogPagination!
     getDashboardUsers: DashboardUsers!
     getDashboardUsersByYear(year: Int!): DashboardUsersByYear!
@@ -53,7 +54,18 @@ export const adminTypeDefs = `#graphql
     getTicketMessages(input: TicketMessagesInput!): TicketMessagesResult!
   }
 
+  type WhatsAppStatus {
+    state: String!
+    phone: String
+    pairingCode: String
+    pairingExpiresAt: String
+    lastError: String
+  }
+
   extend type Mutation {
+    whatsappRequestPairing(phone: String!): WhatsAppStatus!
+    whatsappDisconnect: WhatsAppStatus!
+    whatsappSendTest(phone: String!): Boolean!
     saveEmailConfiguration(configurationInput: EmailConfigurationInput!): Configuration!
     saveFormEmailConfiguration(configurationInput: FormEmailConfigurationInput!): Configuration!
     saveSendGridConfiguration(configurationInput: SendGridConfigurationInput!): Configuration!

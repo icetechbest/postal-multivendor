@@ -1,3 +1,4 @@
+import { alertAdmins, pushToUser } from '../../services/adminAlerts';
 import { Types } from 'mongoose';
 import { SupportTicket } from '../../models/SupportTicket';
 import { TicketMessage } from '../../models/TicketMessage';
@@ -124,6 +125,9 @@ export const adminSupportResolvers = {
       if (staff && ticket.status === 'open') ticket.status = 'in_progress';
       ticket.set('updatedAt', new Date());
       await ticket.save();
+      // Tell the other side: the customer hears about a support reply, the admins about a new customer message.
+      if (staff) void pushToUser(ticket.user, 'الدعم', content.slice(0, 120), { type: 'support', ticketId: String(ticket._id) });
+      else void alertAdmins('رسالة دعم جديدة', content.slice(0, 120), { type: 'support', ticketId: String(ticket._id) });
       return message;
     },
     updateSupportTicketStatus: async (_parent: unknown, { input }: { input: { ticketId: string; status: string } }, context: AuthContext) => {

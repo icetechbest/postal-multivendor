@@ -114,6 +114,7 @@ interface Config {
   };
   orders: {
     adminConfirmTimeoutMinutes: number;
+    transferReviewTimeoutMinutes: number;
   };
   otp: {
     expiryMinutes: number;
@@ -259,6 +260,11 @@ const config: Config = {
     adminConfirmTimeoutMinutes: Math.max(
       0,
       parseInt(process.env.ADMIN_CONFIRM_TIMEOUT_MINUTES || '0', 10) || 0,
+    ),
+    // InstaPay / Vodafone Cash orders nobody reviewed within this time are cancelled (0 = never). Default: 60 minutes.
+    transferReviewTimeoutMinutes: Math.max(
+      0,
+      Number.isNaN(parseInt(process.env.TRANSFER_REVIEW_TIMEOUT_MINUTES || '60', 10)) ? 60 : parseInt(process.env.TRANSFER_REVIEW_TIMEOUT_MINUTES || '60', 10),
     ),
   },
 

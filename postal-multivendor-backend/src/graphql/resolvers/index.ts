@@ -6,6 +6,7 @@ import { orderResolvers } from './order';
 import { restaurantResolvers } from './restaurant';
 import { appQueryResolvers } from './appQueries';
 import { appMutationResolvers } from './appMutations';
+import { orderQuoteResolvers } from './orderQuote';
 import { appSubscriptionResolvers } from './appSubscriptions';
 import { appFieldResolvers } from './appFields';
 import { appCompatResolvers } from './appCompat';
@@ -18,6 +19,7 @@ import { adminOrderResolvers, adminOrderFields } from './adminOrders';
 import { adminSupportResolvers } from './adminSupport';
 import { adminDashboardResolvers } from './adminDashboard';
 import { walletResolvers } from './wallet';
+import { adminWhatsappResolvers } from './adminWhatsapp';
 
 const dateScalar = new GraphQLScalarType({
   name: 'Date',
@@ -54,6 +56,7 @@ const adminModules: Array<{ Query?: any; Mutation?: any; Subscription?: any }> =
   adminSupportResolvers,
   adminDashboardResolvers,
   walletResolvers,
+  adminWhatsappResolvers,
 ];
 const adminFieldModules: Array<Record<string, Record<string, any>>> = [adminCatalogFields, adminRestaurantFields, adminStaffFields, adminUserFields, adminOrderFields];
 
@@ -78,6 +81,7 @@ export const resolvers: Record<string, any> = {
     ...catalogResolvers.Query,
     ...orderResolvers.Query,
     ...appQueryResolvers,
+    ...orderQuoteResolvers,
     ...appCompatResolvers.Query,
   }),
   Mutation: mergeRoot('Mutation', {

@@ -1,3 +1,4 @@
+import { alertAdmins } from '../../services/adminAlerts';
 import { createHash } from 'crypto';
 import { Activity } from '../../models/Activity';
 import { Address } from '../../models/Address';
@@ -196,6 +197,118 @@ const updateOrderStatus = async (id: string, status: string, reason: string | un
     await publishZoneOrder(order._id, 'new');
   }
   return updated;
+};
+
+/**
+ * Prices an order exactly as placeOrder does (items from the database, coupon, tax, delivery by distance, tip).
+ * Shared by placeOrder and the orderQuote query, so the app can show the customer the server's own numbers.
+ */
+export const buildOrderQuote = async (args: any) => {
+  const restaurant = await Restaurant.findById(args.restaurant);
+    if (!restaurant || !restaurant.isActive || !restaurant.isAvailable) throw new ValidationError('Restaurant is not available');
+    if (!Array.isArray(args.orderInput) || !args.orderInput.length || args.orderInput.length > 100) {
+      throw new ValidationError('Order must contain between 1 and 100 items');
+    }
+    const coordinates = addressCoordinates(args.address);
+    const isPickup = Boolean(args.isPickedUp);
+    if (!isPickup) {
+      let zone = restaurant.zone ? await Zone.findOne({ _id: restaurant.zone, isActive: true }) : null;
+      if (!zone) {
+        // Restaurants created from the dashboard wizard have no zone assigned.
+        // Fall back to an active zone that contains the restaurant's pin (or, failing that,
+        // the customer's address) and remember it on the restaurant.
+        const zones = await Zone.find({ isActive: true });
+        const [rLng, rLat] = restaurant.location?.coordinates || [];
+        zone =
+          zones.find((z) => rLng !== undefined && pointInPolygon(rLng, rLat, z.location.coordinates)) ||
+          zones.find((z) => pointInPolygon(coordinates[0], coordinates[1], z.location.coordinates)) ||
+          null;
+        if (zone) {
+          restaurant.zone = zone._id as any;
+          await restaurant.save();
+        }
+      }
+      if (!zone) throw new ValidationError('Restaurant delivery zone is unavailable');
+      if (!pointInPolygon(coordinates[0], coordinates[1], zone.location.coordinates)) throw new ValidationError('Address is outside the delivery zone');
+      if (restaurant.deliveryBounds?.coordinates?.length && !pointInPolygon(coordinates[0], coordinates[1], restaurant.deliveryBounds.coordinates)) {
+        throw new ValidationError('Address is outside the restaurant delivery bounds');
+      }
+    }
+    const items: any[] = [];
+    let orderAmount = 0;
+    const quantities = new Map<string, number>();
+    for (const input of args.orderInput) {
+      if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 100) throw new ValidationError('Item quantity must be between 1 and 100');
+      const food = await Food.findById(input.food);
+      if (!food || !food.isActive || !food.isAvailable || food.isOutOfStock || idOf(food.restaurant) !== args.restaurant) {
+        throw new ValidationError('An item is unavailable at this restaurant');
+      }
+      const variation = food.variations.find((entry) => idOf(entry._id) === input.variation);
+      if (!variation || (variation as any).isOutOfStock) throw new ValidationError(`Invalid variation for ${food.title}`);
+      const addons: any[] = [];
+      let addonsPrice = 0;
+      for (const requested of input.addons || []) {
+        if (!(variation.addons || []).some((addonId) => idOf(addonId) === requested._id)) throw new ValidationError(`Invalid addon for ${food.title}`);
+        const addon = await Addon.findOne({ _id: requested._id, isActive: true });
+        if (!addon) throw new ValidationError(`Invalid addon for ${food.title}`);
+        const uniqueOptions = Array.from(new Set(requested.options || []));
+        const options = addon.options.filter((option) => uniqueOptions.includes(idOf(option._id)));
+        if (options.length !== uniqueOptions.length || options.length < addon.quantityMinimum || options.length > addon.quantityMaximum) {
+          throw new ValidationError(`Invalid options for ${addon.title}`);
+        }
+        addonsPrice += options.reduce((sum, option) => sum + option.price, 0);
+        addons.push({
+          _id: addon._id,
+          title: addon.title,
+          description: addon.description,
+          quantityMinimum: addon.quantityMinimum,
+          quantityMaximum: addon.quantityMaximum,
+          options,
+        });
+      }
+      // `discounted` is the discount amount shown struck-through in the app (old price = price + discounted); the customer pays `price`.
+      const basePrice = variation.price;
+      orderAmount += (basePrice + addonsPrice) * input.quantity;
+      quantities.set(idOf(food._id), (quantities.get(idOf(food._id)) || 0) + input.quantity);
+      items.push({
+        food: food._id,
+        title: food.title,
+        description: food.description,
+        image: food.image,
+        quantity: input.quantity,
+        variation: { _id: variation._id, title: variation.title, price: variation.price, discounted: variation.discounted },
+        addons,
+        specialInstructions: input.specialInstructions || '',
+        isActive: food.isActive,
+        isOutOfStock: food.isOutOfStock,
+        createdAt: food.createdAt,
+        updatedAt: food.updatedAt,
+      });
+    }
+    orderAmount = Math.round(orderAmount * 100) / 100;
+    if (orderAmount < restaurant.minimumOrder) throw new ValidationError(`Minimum order amount is ${restaurant.minimumOrder}`);
+    let discount = 0;
+    if (args.couponCode) {
+      const coupon = await Coupon.findOne({ code: args.couponCode.trim().toUpperCase(), isActive: true, isEnabled: true });
+      if (!coupon || (coupon.restaurant && idOf(coupon.restaurant) !== args.restaurant) || (coupon.expiresAt && coupon.expiresAt <= new Date())) {
+        throw new ValidationError('Coupon is invalid or expired');
+      }
+      discount = Math.min(orderAmount, orderAmount * coupon.discount / 100);
+    }
+    const taxation = await Taxation.findOne({ enabled: true }).sort({ createdAt: 1 });
+    const taxRate = taxation ? taxation.taxationCharges : restaurant.salesTax;
+    const taxationAmount = Math.round(orderAmount * taxRate) / 100;
+    let deliveryCharges = 0;
+    if (!isPickup && !restaurant.freeDelivery) {
+      // Delivery fee = distance (km, restaurant -> customer) x rate per km, never below the minimum fee.
+      const [restaurantLongitude, restaurantLatitude] = restaurant.location.coordinates;
+      const km = distanceKm(coordinates[1], coordinates[0], restaurantLatitude, restaurantLongitude);
+      deliveryCharges = Math.max(config.delivery.minFee, km * config.delivery.ratePerKm);
+      deliveryCharges = Math.round(deliveryCharges); // whole number, no decimals
+    }
+    const tipping = Math.max(0, Number(args.tipping) || 0);
+    const totalBeforeCoins = Math.max(0, Math.round((orderAmount + deliveryCharges + tipping + taxationAmount - discount) * 100) / 100);
+  return { restaurant, coordinates, isPickup, items, orderAmount, quantities, discount, taxationAmount, deliveryCharges, tipping, totalBeforeCoins };
 };
 
 const abortOrder = async (id: string, reason: string | undefined, context: AuthContext) => {
@@ -611,110 +724,7 @@ riderLogin: async (
   },
   placeOrder: async (_parent: unknown, args: any, context: AuthContext) => {
     requireAuth(context);
-    const restaurant = await Restaurant.findById(args.restaurant);
-    if (!restaurant || !restaurant.isActive || !restaurant.isAvailable) throw new ValidationError('Restaurant is not available');
-    if (!Array.isArray(args.orderInput) || !args.orderInput.length || args.orderInput.length > 100) {
-      throw new ValidationError('Order must contain between 1 and 100 items');
-    }
-    const coordinates = addressCoordinates(args.address);
-    const isPickup = Boolean(args.isPickedUp);
-    if (!isPickup) {
-      let zone = restaurant.zone ? await Zone.findOne({ _id: restaurant.zone, isActive: true }) : null;
-      if (!zone) {
-        // Restaurants created from the dashboard wizard have no zone assigned.
-        // Fall back to an active zone that contains the restaurant's pin (or, failing that,
-        // the customer's address) and remember it on the restaurant.
-        const zones = await Zone.find({ isActive: true });
-        const [rLng, rLat] = restaurant.location?.coordinates || [];
-        zone =
-          zones.find((z) => rLng !== undefined && pointInPolygon(rLng, rLat, z.location.coordinates)) ||
-          zones.find((z) => pointInPolygon(coordinates[0], coordinates[1], z.location.coordinates)) ||
-          null;
-        if (zone) {
-          restaurant.zone = zone._id as any;
-          await restaurant.save();
-        }
-      }
-      if (!zone) throw new ValidationError('Restaurant delivery zone is unavailable');
-      if (!pointInPolygon(coordinates[0], coordinates[1], zone.location.coordinates)) throw new ValidationError('Address is outside the delivery zone');
-      if (restaurant.deliveryBounds?.coordinates?.length && !pointInPolygon(coordinates[0], coordinates[1], restaurant.deliveryBounds.coordinates)) {
-        throw new ValidationError('Address is outside the restaurant delivery bounds');
-      }
-    }
-    const items: any[] = [];
-    let orderAmount = 0;
-    const quantities = new Map<string, number>();
-    for (const input of args.orderInput) {
-      if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 100) throw new ValidationError('Item quantity must be between 1 and 100');
-      const food = await Food.findById(input.food);
-      if (!food || !food.isActive || !food.isAvailable || food.isOutOfStock || idOf(food.restaurant) !== args.restaurant) {
-        throw new ValidationError('An item is unavailable at this restaurant');
-      }
-      const variation = food.variations.find((entry) => idOf(entry._id) === input.variation);
-      if (!variation || (variation as any).isOutOfStock) throw new ValidationError(`Invalid variation for ${food.title}`);
-      const addons: any[] = [];
-      let addonsPrice = 0;
-      for (const requested of input.addons || []) {
-        if (!(variation.addons || []).some((addonId) => idOf(addonId) === requested._id)) throw new ValidationError(`Invalid addon for ${food.title}`);
-        const addon = await Addon.findOne({ _id: requested._id, isActive: true });
-        if (!addon) throw new ValidationError(`Invalid addon for ${food.title}`);
-        const uniqueOptions = Array.from(new Set(requested.options || []));
-        const options = addon.options.filter((option) => uniqueOptions.includes(idOf(option._id)));
-        if (options.length !== uniqueOptions.length || options.length < addon.quantityMinimum || options.length > addon.quantityMaximum) {
-          throw new ValidationError(`Invalid options for ${addon.title}`);
-        }
-        addonsPrice += options.reduce((sum, option) => sum + option.price, 0);
-        addons.push({
-          _id: addon._id,
-          title: addon.title,
-          description: addon.description,
-          quantityMinimum: addon.quantityMinimum,
-          quantityMaximum: addon.quantityMaximum,
-          options,
-        });
-      }
-      // `discounted` is the discount amount shown struck-through in the app (old price = price + discounted); the customer pays `price`.
-      const basePrice = variation.price;
-      orderAmount += (basePrice + addonsPrice) * input.quantity;
-      quantities.set(idOf(food._id), (quantities.get(idOf(food._id)) || 0) + input.quantity);
-      items.push({
-        food: food._id,
-        title: food.title,
-        description: food.description,
-        image: food.image,
-        quantity: input.quantity,
-        variation: { _id: variation._id, title: variation.title, price: variation.price, discounted: variation.discounted },
-        addons,
-        specialInstructions: input.specialInstructions || '',
-        isActive: food.isActive,
-        isOutOfStock: food.isOutOfStock,
-        createdAt: food.createdAt,
-        updatedAt: food.updatedAt,
-      });
-    }
-    orderAmount = Math.round(orderAmount * 100) / 100;
-    if (orderAmount < restaurant.minimumOrder) throw new ValidationError(`Minimum order amount is ${restaurant.minimumOrder}`);
-    let discount = 0;
-    if (args.couponCode) {
-      const coupon = await Coupon.findOne({ code: args.couponCode.trim().toUpperCase(), isActive: true, isEnabled: true });
-      if (!coupon || (coupon.restaurant && idOf(coupon.restaurant) !== args.restaurant) || (coupon.expiresAt && coupon.expiresAt <= new Date())) {
-        throw new ValidationError('Coupon is invalid or expired');
-      }
-      discount = Math.min(orderAmount, orderAmount * coupon.discount / 100);
-    }
-    const taxation = await Taxation.findOne({ enabled: true }).sort({ createdAt: 1 });
-    const taxRate = taxation ? taxation.taxationCharges : restaurant.salesTax;
-    const taxationAmount = Math.round(orderAmount * taxRate) / 100;
-    let deliveryCharges = 0;
-    if (!isPickup && !restaurant.freeDelivery) {
-      // Delivery fee = distance (km, restaurant -> customer) x rate per km, never below the minimum fee.
-      const [restaurantLongitude, restaurantLatitude] = restaurant.location.coordinates;
-      const km = distanceKm(coordinates[1], coordinates[0], restaurantLatitude, restaurantLongitude);
-      deliveryCharges = Math.max(config.delivery.minFee, km * config.delivery.ratePerKm);
-      deliveryCharges = Math.round(deliveryCharges); // whole number, no decimals
-    }
-    const tipping = Math.max(0, Number(args.tipping) || 0);
-    const totalBeforeCoins = Math.max(0, Math.round((orderAmount + deliveryCharges + tipping + taxationAmount - discount) * 100) / 100);
+    const { restaurant, coordinates, isPickup, items, orderAmount, quantities, discount, taxationAmount, deliveryCharges, tipping, totalBeforeCoins } = await buildOrderQuote(args);
 
     // Paying with coins: validate against the admin-controlled coin value and the customer's balance.
     const coinsToUse = Math.trunc(Number(args.coinsToUse) || 0);
@@ -737,6 +747,11 @@ riderLogin: async (
     const paymentProof = String(args.paymentProof || '').trim();
     if (isTransfer && !paymentProof) throw new ValidationError('Attach a screenshot of the transfer');
     if (paymentProof.length > 600) throw new ValidationError('Invalid transfer screenshot');
+    // The number the money was sent from, so the admin can match it with the transfer (Arabic digits are accepted).
+    const paymentSenderNumber = String(args.paymentSenderNumber || '')
+      .replace(/[\u0660-\u0669]/g, (d: string) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\s-]/g, '');
+    if (isTransfer && !/^01\d{9}$/.test(paymentSenderNumber)) throw new ValidationError('Enter the mobile number you sent the money from');
     // Paying (part of) the order from the customer's money wallet. Cash-on-delivery only: the rider then collects the rest.
     let walletUsed = 0;
     // walletAmount: how much the customer chose to pay from the wallet (never more than the balance or the total).
@@ -774,7 +789,7 @@ riderLogin: async (
       discount: Math.round(discount * 100) / 100,
       total,
       paymentMethod,
-      ...(isTransfer ? { paymentProof } : {}),
+      ...(isTransfer ? { paymentProof, paymentSenderNumber } : {}),
       paidAmount: walletUsed,
       paymentStatus: walletUsed > 0 && walletUsed >= total ? 'PAID' : 'PENDING',
       walletUsed,
@@ -802,6 +817,7 @@ riderLogin: async (
       ...Array.from(quantities.entries()).map(([foodId, quantity]) => Food.findByIdAndUpdate(foodId, { $inc: { orderCount: quantity } })),
       Restaurant.findByIdAndUpdate(restaurant._id, { $inc: { totalOrders: 1 } }),
     ]);
+    if (isTransfer) void alertAdmins('طلب تحويل جديد', `${order.orderId} · ${paymentMethod === 'INSTAPAY' ? 'InstaPay' : 'Vodafone Cash'} · ${total}`, { type: 'transfer-order', orderId: idOf(order._id) });
     const placed = await publishOrderPlaced(order._id);
     if (order.orderStatus !== 'AWAITING_ADMIN') await publishZoneOrder(order._id, 'new');
     return placed;

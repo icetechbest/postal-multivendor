@@ -23,6 +23,7 @@ import { authenticate, AuthContext } from './middleware/auth';
 import { paymentRoutes } from './routes/payments';
 import { startAdminConfirmTimeout } from './services/adminConfirmTimeout';
 import { startRiderAutoCall } from './services/riderCall';
+import { startWhatsAppSession, stopWhatsAppSession } from './services/whatsappSession';
 import { bootstrapDatabase } from './services/bootstrap';
 
 const connectionToken = (params: any, headers?: any): string | undefined =>
@@ -305,6 +306,8 @@ const startServer = async () => {
 
   const adminConfirmTimer = startAdminConfirmTimeout();
   const riderAutoCallTimer = startRiderAutoCall();
+  // Reconnects the WhatsApp number linked from the admin panel (if any) so verification codes keep going out.
+  void startWhatsAppSession();
 
   // =========================================================
   // GRACEFUL SHUTDOWN
@@ -313,6 +316,7 @@ const startServer = async () => {
   const shutdown = async () => {
     console.log('Shutting down gracefully...');
 
+    stopWhatsAppSession();
     if (adminConfirmTimer) {
       clearInterval(adminConfirmTimer);
     }

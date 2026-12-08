@@ -19,6 +19,7 @@ export interface IOrder extends Document {
   paymentReference?: string;
   /** Screenshot (URL) of the InstaPay / Vodafone Cash transfer the customer sent. */
   paymentProof?: string;
+  paymentSenderNumber?: string;
   /** True once an admin confirmed the transfer really arrived. The rider only sees verified transfers. */
   paymentVerified: boolean;
   paymentVerifiedBy?: mongoose.Types.ObjectId;
@@ -153,6 +154,7 @@ const orderSchema = new Schema<IOrder>({
   paymentStatus: { type: String, enum: ['PENDING', 'PAID', 'REFUNDED', 'FAILED'], default: 'PENDING' },
   paymentReference: String,
   paymentProof: { type: String, maxlength: 600 },
+  paymentSenderNumber: { type: String, maxlength: 20 },
   paymentVerified: { type: Boolean, default: false },
   paymentVerifiedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   paymentVerifiedAt: Date,
