@@ -9,6 +9,8 @@ const loadBaileys = async () => {
   const mod = baileysModule;
   const pick = (name: string): any => mod[name] ?? mod.default?.[name];
   return {
+    // Baileys 6 is CommonJS (default export = the exports object); Baileys 7 is ESM (default export = the function).
+    isV6: typeof mod.default !== 'function',
     makeWASocket: (typeof mod.default === 'function' ? mod.default : mod.default?.default ?? mod.makeWASocket) as (config: any) => WASocket,
     BufferJSON: pick('BufferJSON'),
     Browsers: pick('Browsers'),
@@ -36,7 +38,8 @@ export interface IWhatsAppStatus {
 
 const AUTH_COLLECTION = 'whatsapp_auth';
 const PAIRING_TTL_MS = 120_000;
-const logger = pino({ level: 'silent' });
+// WHATSAPP_LOG_LEVEL=debug (or trace) prints what the library sends/receives, for troubleshooting in the Railway logs.
+const logger = pino({ level: process.env.WHATSAPP_LOG_LEVEL || 'warn' });
 
 let socket: WASocket | null = null;
 let manualStop = false;
@@ -139,13 +142,20 @@ const connect = async (): Promise<void> => {
   closeSocket();
   manualStop = false;
   startedAt = Date.now();
-  const { makeWASocket, Browsers, DisconnectReason, fetchLatestBaileysVersion } = await loadBaileys();
+  const { makeWASocket, Browsers, DisconnectReason, fetchLatestBaileysVersion, isV6 } = await loadBaileys();
   const { state, saveCreds } = await useMongoAuthState();
+  // Baileys 6 needs the current WhatsApp Web version (downloaded); Baileys 7 uses the version bundled with it.
+  // Override with WHATSAPP_FETCH_VERSION=true|false, or pin one with WHATSAPP_WA_VERSION=2,3000,1020000000.
   let version: [number, number, number] | undefined;
-  try {
-    version = (await fetchLatestBaileysVersion()).version;
-  } catch {
-    version = undefined; // fall back to the version bundled with the library
+  const pinned = (process.env.WHATSAPP_WA_VERSION || '').split(',').map((part) => parseInt(part, 10));
+  if (pinned.length === 3 && pinned.every((part) => Number.isFinite(part))) {
+    version = pinned as [number, number, number];
+  } else if (process.env.WHATSAPP_FETCH_VERSION === 'true' || (process.env.WHATSAPP_FETCH_VERSION !== 'false' && isV6)) {
+    try {
+      version = (await fetchLatestBaileysVersion()).version;
+    } catch {
+      version = undefined;
+    }
   }
   const sock = makeWASocket({
     ...(version ? { version } : {}),
