@@ -292,10 +292,20 @@ export const disconnectWhatsApp = async (): Promise<void> => {
 /** Sends a text message to a number given with its country code (digits only). Throws when it cannot be delivered. */
 export const sendWhatsAppText = async (phone: string, text: string): Promise<void> => {
   if (!socket || status.state !== 'connected') throw new Error('The WhatsApp session is not connected');
-  const lookup = await socket.onWhatsApp(`${digitsOnly(phone)}@s.whatsapp.net`);
-  const target = lookup?.[0];
-  if (!target?.exists) throw new Error('This number is not on WhatsApp');
-  await socket.sendMessage(target.jid, { text });
+  const digits = digitsOnly(phone);
+  let jid = `${digits}@s.whatsapp.net`;
+  try {
+    // onWhatsApp wants the plain number (digits only), not a JID.
+    const lookup = await socket.onWhatsApp(digits);
+    const target = lookup?.[0];
+    if (target && target.exists === false) throw new Error('This number is not on WhatsApp');
+    if (target?.jid) jid = target.jid;
+  } catch (error) {
+    // Only a definite "not on WhatsApp" stops the send; if the lookup itself failed, try sending anyway.
+    if (error instanceof Error && error.message === 'This number is not on WhatsApp') throw error;
+    console.warn('WhatsApp number lookup failed, sending anyway:', error instanceof Error ? error.message : error);
+  }
+  await socket.sendMessage(jid, { text });
 };
 
 export const whatsappUptimeSeconds = (): number => (isWhatsAppConnected() ? Math.round((Date.now() - startedAt) / 1000) : 0);
