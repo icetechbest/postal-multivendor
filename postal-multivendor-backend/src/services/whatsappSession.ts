@@ -290,22 +290,33 @@ export const disconnectWhatsApp = async (): Promise<void> => {
 };
 
 /** Sends a text message to a number given with its country code (digits only). Throws when it cannot be delivered. */
+const describeError = (error: unknown): string => {
+  const anyError = error as any;
+  const code = anyError?.output?.statusCode ?? anyError?.data?.statusCode;
+  const detail = anyError?.data ? ` ${JSON.stringify(anyError.data).slice(0, 200)}` : '';
+  return `${error instanceof Error ? error.message : String(error)}${code ? ` [${code}]` : ''}${detail}`;
+};
+
 export const sendWhatsAppText = async (phone: string, text: string): Promise<void> => {
   if (!socket || status.state !== 'connected') throw new Error('The WhatsApp session is not connected');
   const digits = digitsOnly(phone);
   let jid = `${digits}@s.whatsapp.net`;
   try {
-    // onWhatsApp wants the plain number (digits only), not a JID.
+    // onWhatsApp wants the plain number (digits only), not a JID. It is only a courtesy check: if it fails we still try to send.
     const lookup = await socket.onWhatsApp(digits);
     const target = lookup?.[0];
     if (target && target.exists === false) throw new Error('This number is not on WhatsApp');
     if (target?.jid) jid = target.jid;
   } catch (error) {
-    // Only a definite "not on WhatsApp" stops the send; if the lookup itself failed, try sending anyway.
     if (error instanceof Error && error.message === 'This number is not on WhatsApp') throw error;
-    console.warn('WhatsApp number lookup failed, sending anyway:', error instanceof Error ? error.message : error);
+    console.warn(`WhatsApp lookup failed for ${digits}: ${describeError(error)}`);
   }
-  await socket.sendMessage(jid, { text });
+  try {
+    await socket.sendMessage(jid, { text });
+  } catch (error) {
+    console.error(`WhatsApp send to ${jid} failed:`, error);
+    throw new Error(`WhatsApp send failed: ${describeError(error)}`);
+  }
 };
 
 export const whatsappUptimeSeconds = (): number => (isWhatsAppConnected() ? Math.round((Date.now() - startedAt) / 1000) : 0);
