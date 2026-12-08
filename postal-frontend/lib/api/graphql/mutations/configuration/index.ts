@@ -229,3 +229,33 @@ export const SAVE_PAYMENT_TRANSFER_CONFIGURATION = gql`
     }
   }
 `;
+
+export const WHATSAPP_REQUEST_PAIRING = gql`
+  mutation WHATSAPP_REQUEST_PAIRING($phone: String!) {
+    whatsappRequestPairing(phone: $phone) {
+      state
+      phone
+      pairingCode
+      pairingExpiresAt
+      lastError
+    }
+  }
+`;
+
+export const WHATSAPP_DISCONNECT = gql`
+  mutation WHATSAPP_DISCONNECT {
+    whatsappDisconnect {
+      state
+      phone
+      pairingCode
+      pairingExpiresAt
+      lastError
+    }
+  }
+`;
+
+export const WHATSAPP_SEND_TEST = gql`
+  mutation WHATSAPP_SEND_TEST($phone: String!) {
+    whatsappSendTest(phone: $phone)
+  }
+`;

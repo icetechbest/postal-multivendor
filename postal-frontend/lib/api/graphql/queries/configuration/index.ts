@@ -67,3 +67,15 @@ export const GET_CONFIGURATION = gql`
     }
   }
 `;
+
+export const GET_WHATSAPP_STATUS = gql`
+  query GET_WHATSAPP_STATUS {
+    whatsappStatus {
+      state
+      phone
+      pairingCode
+      pairingExpiresAt
+      lastError
+    }
+  }
+`;
